@@ -22,11 +22,7 @@
   const state = {
     data: null,
     tab: 'river',
-    radarFrame: C.APP.radarFrames - 1,
-    radarFrames: null,       // RainViewer 実フレーム配列（通常時）
-    radarPastCount: 0,
-    radarPlaying: true,
-    radarHold: 0,
+    radarLatest: null,       // RainViewer 最新1フレーム（静止表示）
     countdown: C.APP.refreshIntervalSec,
     battery: null,           // { charging, level } | null（非対応）
     alertIdx: 0,
@@ -201,7 +197,12 @@
   }
 
   function renderClock(now) {
-    $('clockText').textContent = `${now.getFullYear()}/${pad(now.getMonth() + 1)}/${pad(now.getDate())} (${WD[now.getDay()]}) ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const wd = WD[now.getDay()];
+    $('clockText').textContent = `${now.getFullYear()}/${pad(now.getMonth() + 1)}/${pad(now.getDate())} (${wd}) ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const dcDate = $('wxClockDate');
+    const dcTime = $('wxClockTime');
+    if (dcDate) dcDate.textContent = `${pad(now.getMonth() + 1)}/${pad(now.getDate())} (${wd})`;
+    if (dcTime) dcTime.textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
     const h = (now.getHours() % 12) * 30 + now.getMinutes() * 0.5;
     const m = now.getMinutes() * 6 + now.getSeconds() * 0.1;
     const s = now.getSeconds() * 6;
@@ -384,50 +385,17 @@
     applyLinks($('cardWeather'));
   }
 
-  function radarFrameCount() {
-    return state.radarFrames ? state.radarFrames.length : C.APP.radarFrames;
-  }
-
-  function radarFrameTime(frame) {
-    if (state.radarFrames && state.radarFrames[frame]) {
-      const f = state.radarFrames[frame];
-      const t = new Date(f.time * 1000);
-      const suffix = f.isNowcast ? ' 予報' : (frame === state.radarPastCount - 1 ? ' 最新' : '');
-      return `${pad(t.getHours())}:${pad(t.getMinutes())}${suffix}`;
-    }
-    const now = new Date();
-    const base = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), Math.floor(now.getMinutes() / 5) * 5);
-    const t = new Date(base.getTime() - (C.APP.radarFrames - 1 - frame) * 5 * 60000);
-    return `${pad(t.getHours())}:${pad(t.getMinutes())}${frame === C.APP.radarFrames - 1 ? ' 現在' : ''}`;
-  }
-
-  function renderRadarFrame() {
-    const count = radarFrameCount();
-    const f = Math.max(0, Math.min(count - 1, state.radarFrame));
-    state.radarFrame = f;
-    $('radarSlider').max = Math.max(0, count - 1);
-    $('radarSlider').value = f;
-    $('radarTime').textContent = radarFrameTime(f);
-    if (state.radarFrames && state.radarFrames.length) {
-      M.showRainViewerFrame(f);
+  function renderRadarLatest() {
+    if (state.radarLatest) {
+      const t = new Date(state.radarLatest.time * 1000);
+      $('radarTime').textContent = `雨雲 ${pad(t.getHours())}:${pad(t.getMinutes())}現在`;
+      M.setRainViewerLatest(state.radarLatest);
     } else {
-      M.renderRadar(state.data.radar.cells, f, C.APP.radarFrames);
+      const now = new Date();
+      const base = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), Math.floor(now.getMinutes() / 5) * 5);
+      $('radarTime').textContent = `雨雲 ${pad(base.getHours())}:${pad(base.getMinutes())}現在`;
+      M.renderRadar(state.data.radar.cells, C.APP.radarFrames - 1, C.APP.radarFrames);
     }
-  }
-
-  function radarStep() {
-    if (!state.radarPlaying) return;
-    const count = radarFrameCount();
-    if (count <= 1) return;
-    if (state.radarFrame >= count - 1) {
-      if (++state.radarHold < 3) return; // 最終フレームで少し停止
-      state.radarHold = 0; state.radarFrame = 0;
-    } else state.radarFrame++;
-    renderRadarFrame();
-  }
-  function setRadarPlaying(p) {
-    state.radarPlaying = p;
-    $('radarPlay').textContent = p ? '❚❚' : '▶';
   }
 
   /* ---------------- 中央列：消防・停電／ニュース ---------------- */
@@ -537,7 +505,7 @@
     renderEew();
     renderRiverCard();
     renderWeather();
-    renderRadarFrame();
+    renderRadarLatest();
     renderFire();
     renderNews();
     renderTraffic();
@@ -778,12 +746,9 @@
         });
         renderWeather();
       },
-      onRadarFrames({ frames, pastCount }) {
-        state.radarFrames = frames;
-        state.radarPastCount = pastCount;
-        state.radarFrame = Math.max(0, pastCount - 1);
-        M.setRainViewerFrames(frames);
-        renderRadarFrame();
+      onRadarLatest(latest) {
+        state.radarLatest = latest;
+        renderRadarLatest();
       },
       onAdsb({ aircraft, intervalLabel }) {
         if (!state.data) return;
@@ -892,11 +857,6 @@
       state.tab = t.dataset.tab; renderRiverCard();
     }));
 
-    $('radarPlay').addEventListener('click', () => setRadarPlaying(!state.radarPlaying));
-    $('radarSlider').addEventListener('input', (e) => {
-      setRadarPlaying(false); state.radarFrame = Number(e.target.value); renderRadarFrame();
-    });
-
     window.addEventListener('online', renderNet);
     window.addEventListener('offline', renderNet);
 
@@ -966,9 +926,6 @@
     setInterval(() => {
       if (state.data && state.data.alerts.length > 1) { state.alertIdx++; renderTopMessage(); }
     }, 6000);
-
-    // 雨雲レーダー再生
-    setInterval(radarStep, 700);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

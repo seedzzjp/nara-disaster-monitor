@@ -118,11 +118,7 @@
         <div class="weather-body">
           <div class="radar-wrap">
             <div id="mapRadar" class="map"></div>
-            <div class="radar-ui">
-              <button id="radarPlay" type="button" class="radar-btn" aria-label="再生/一時停止">❚❚</button>
-              <input id="radarSlider" type="range" min="0" max="12" value="12" step="1">
-              <span id="radarTime" class="radar-time">--:--</span>
-            </div>
+            <div id="radarTime" class="radar-time-badge">雨雲 --:--現在</div>
             <a class="map-badge" data-link="jmaNowc" target="_blank" rel="noopener noreferrer">雨雲レーダー ↗</a>
           </div>
           <div class="weather-side">
@@ -134,8 +130,14 @@
                   <span id="wxTelop" class="wx-telop">--</span>
                 </span>
               </a>
-              <div class="analog-clock-wrap">
-                <svg id="analogClock" class="analog-clock" viewBox="0 0 100 100" aria-label="アナログ時計"></svg>
+              <div class="clock-box">
+                <div class="analog-clock-wrap">
+                  <svg id="analogClock" class="analog-clock" viewBox="0 0 100 100" aria-label="アナログ時計"></svg>
+                </div>
+                <div class="digital-clock-mini">
+                  <span id="wxClockDate" class="dc-date">--/-- (-)</span>
+                  <span id="wxClockTime" class="dc-time">--:--:--</span>
+                </div>
               </div>
             </div>
             <a id="wxWarnings" class="wx-warnings warn-none" data-link="jmaWarning" target="_blank" rel="noopener noreferrer"></a>

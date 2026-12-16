@@ -413,33 +413,21 @@
       }
     },
 
-    /** RainViewer タイルフレームを差し替え（古い L.tileLayer をすべて removeLayer で破棄） */
-    setRainViewerFrames(frames) {
-      if (!maps.radar) return;
+    /** RainViewer 最新1フレームのみ静止表示（更新時に旧レイヤーを必ず破棄） */
+    setRainViewerLatest(frame) {
+      if (!maps.radar || !frame) return;
       if (layers.radar) layers.radar.clearLayers();
       clearRainViewerLayers();
-      rvLayers = (frames || []).map((f) => {
-        const tileUrl = `${f.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`;
-        return L.tileLayer(tileUrl, {
-          opacity: 0,
-          zIndex: 400,
-          maxNativeZoom: 7,
-          maxZoom: 18,
-          crossOrigin: true,
-        }).addTo(maps.radar);
-      });
-      rvActiveIdx = -1;
-    },
-
-    /** RainViewer の指定フレームのみ表示 */
-    showRainViewerFrame(index) {
-      if (!rvLayers.length) return;
-      const idx = Math.max(0, Math.min(rvLayers.length - 1, index));
-      if (rvActiveIdx >= 0 && rvActiveIdx < rvLayers.length && rvActiveIdx !== idx) {
-        rvLayers[rvActiveIdx].setOpacity(0);
-      }
-      rvLayers[idx].setOpacity(0.65);
-      rvActiveIdx = idx;
+      const tileUrl = `${frame.host}${frame.path}/256/{z}/{x}/{y}/2/1_1.png`;
+      const layer = L.tileLayer(tileUrl, {
+        opacity: 0.65,
+        zIndex: 400,
+        maxNativeZoom: 7,
+        maxZoom: 18,
+        crossOrigin: true,
+      }).addTo(maps.radar);
+      rvLayers = [layer];
+      rvActiveIdx = 0;
     },
 
     /** デモ用ダミー雨雲レーダー描画 */

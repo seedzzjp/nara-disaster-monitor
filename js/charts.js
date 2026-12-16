@@ -80,14 +80,14 @@
     const minVal = Math.min.apply(null, vals);
     const maxVal = Math.max.apply(null, vals);
 
-    // Y軸動的スケーリング
+    // Y軸動的スケーリング（マイナス水位にも対応）
     let yMin, yMax;
     if (st.level === 'normal') {
-      yMin = Math.max(0, Math.floor((minVal - 0.35) * 10) / 10);
+      yMin = minVal < 0.2 ? Math.floor((minVal - 0.15) * 10) / 10 : Math.max(0, Math.floor((minVal - 0.35) * 10) / 10);
       yMax = Math.max(maxVal * 1.55, maxVal + 0.55);
       if (yMax - yMin < 0.8) yMax = yMin + 0.8;
     } else {
-      yMin = 0;
+      yMin = Math.min(0, Math.floor(minVal * 10) / 10);
       const dangerRef = isFinite(th.danger) ? th.danger : maxVal;
       yMax = Math.max(dangerRef * 1.12, maxVal * 1.08, 1);
     }

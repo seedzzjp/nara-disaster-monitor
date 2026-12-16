@@ -311,27 +311,26 @@ dl, dd { margin: 0; }
 /* ---------------- 中央列カード1：天気 ---------------- */
 .weather-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 47fr) minmax(0, 53fr); grid-template-rows: minmax(0, 1fr); gap: .45rem; }
 .radar-wrap { position: relative; min-height: 0; border: 1px solid var(--line); border-radius: .5rem; }
-.radar-ui {
-  position: absolute; left: .3rem; right: .3rem; bottom: 1.15rem; z-index: 600;
-  display: flex; align-items: center; gap: .4rem;
-  background: rgba(8,18,30,.85); border-radius: .4rem; padding: .2rem .35rem;
+.radar-time-badge {
+  position: absolute; left: .35rem; bottom: .35rem; z-index: 600;
+  background: rgba(8,18,30,.82); border: 1px solid var(--line); border-radius: .35rem;
+  padding: .15rem .45rem; font-size: .75rem; font-weight: 700; color: var(--text);
+  font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap;
 }
-.radar-btn {
-  flex: none; width: 1.9rem; height: 1.6rem; border-radius: .3rem; border: 1px solid var(--line-2);
-  background: var(--card-2); color: var(--text); font-size: .8rem; cursor: pointer;
-}
-.radar-ui input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); height: 1rem; }
-.radar-time { font-size: .8rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.weather-side { min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 27fr) minmax(0, 21fr) minmax(0, 52fr); gap: .35rem; }
-.wx-now { display: flex; align-items: center; gap: .4rem; min-height: 0; background: var(--bg-2); border-radius: .5rem; padding: .2rem .45rem; }
+.weather-side { min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 34fr) minmax(0, 19fr) minmax(0, 47fr); gap: .3rem; }
+.wx-now { display: flex; align-items: center; justify-content: space-between; gap: .4rem; min-height: 0; background: var(--bg-2); border-radius: .5rem; padding: .2rem .45rem; }
 .wx-now-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: .4rem; }
-.wx-icon { font-size: 2.6rem; line-height: 1; flex: none; }
+.wx-icon { font-size: 2.5rem; line-height: 1; flex: none; }
 .wx-now-text { display: flex; flex-direction: column; min-width: 0; }
-.wx-temp { font-size: 2.1rem; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
-.wx-temp small { font-size: 1rem; font-weight: 400; color: var(--text-2); }
-.wx-telop { font-size: .8rem; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.analog-clock-wrap { height: 100%; aspect-ratio: 1; flex: none; padding: .1rem 0; }
+.wx-temp { font-size: 2.05rem; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.wx-temp small { font-size: .95rem; font-weight: 400; color: var(--text-2); }
+.wx-telop { font-size: .78rem; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clock-box { height: 100%; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .08rem; min-width: 6.2rem; }
+.analog-clock-wrap { flex: 1; min-height: 0; aspect-ratio: 1; max-height: 5.4rem; display: grid; place-items: center; }
 .analog-clock { width: 100%; height: 100%; display: block; }
+.digital-clock-mini { flex: none; display: flex; flex-direction: column; align-items: center; line-height: 1.08; }
+.dc-date { font-size: .68rem; font-weight: 700; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dc-time { font-size: .95rem; font-weight: 800; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: .03em; }
 
 .wx-warnings {
   min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: .2rem;

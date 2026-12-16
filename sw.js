@@ -5,7 +5,7 @@
  * - データAPI（フェーズ2以降の data/*.json 等）: network-first → キャッシュフォールバック
  * ※ バージョン更新時は CACHE_VERSION を変更すること
  * ========================================================= */
-const CACHE_VERSION = 'v4.0.0-phase4';
+const CACHE_VERSION = 'v4.1.0-phase4';
 const SHELL_CACHE = `shell-${CACHE_VERSION}`;
 const TILE_CACHE = `tiles-${CACHE_VERSION}`;
 const DATA_CACHE = `data-${CACHE_VERSION}`;

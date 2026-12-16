@@ -385,6 +385,8 @@
       this.adsbTimer = null;
       this.adsbBackoff = false;
       this.backupWarnings = null;
+      this.backupAircraft = null;
+      this.adsbUsingBackup = false;
       this.jmaDirectFailed = false;
       this.latestQuakes = [];
       this.kmoniFallback = false;
@@ -727,11 +729,10 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
         const host = json.host || 'https://tilecache.rainviewer.com';
-        const past = ((json.radar && json.radar.past) || []).map((f) => ({ time: f.time, path: f.path, host, isNowcast: false }));
-        const nowcast = ((json.radar && json.radar.nowcast) || []).map((f) => ({ time: f.time, path: f.path, host, isNowcast: true }));
-        const frames = past.concat(nowcast);
-        if (frames.length) {
-          this.emit('onRadarFrames', { host, frames, pastCount: past.length });
+        const past = ((json.radar && json.radar.past) || []).map((f) => ({ time: f.time, path: f.path, host }));
+        const latest = past[past.length - 1];
+        if (latest) {
+          this.emit('onRadarLatest', latest);
           this.reportSource('weather', 'ok');
         }
       } catch (e) {
@@ -754,57 +755,69 @@
     async fetchAdsb() {
       if (!this.running) return;
       const isCustom = C.get().adsbSource === 'custom';
-      const url = C.getAdsbUrl(); // デフォルト時は丸め設定を適用済み
       const home = C.getDisplayCoords(); // 距離計算は端末内の自宅座標を使用
-      try {
-        const res = await fetch(url, { cache: 'no-cache' });
-        if (res.status === 429 || !res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
-        const rawList = Array.isArray(json.ac) ? json.ac : (Array.isArray(json.aircraft) ? json.aircraft : []);
-        const list = this.normalizeAdsbList(rawList, home);
-        this.adsbBackoff = false;
-        const intervalMs = this.getAdsbNormalIntervalMs();
-        this.emit('onAdsb', {
-          aircraft: list,
-          intervalLabel: `${Math.round(intervalMs / 1000)}秒`,
-          backoff: false,
-        });
-        this.reportSource('aircraft', 'ok');
-        this.scheduleAdsb(intervalMs);
-        return;
-      } catch (e) {
-        console.warn('[Realtime] ADS-B primary fetch failed:', e);
-      }
 
-      // 公開API（airplanes.live）がブラウザCORS等で失敗した場合、OpenSky Network（CORS対応）へ自動フォールバック
-      if (!isCustom) {
+      // 1. カスタム LAN dump1090 URL が指定されている場合は最優先
+      if (isCustom) {
+        const url = C.getAdsbUrl();
         try {
-          const ac = C.getApiCoords(); // 丸めON時は小数点2桁
-          const d = 0.35; // 約38km四方
-          const osUrl = `https://opensky-network.org/api/states/all?lamin=${(ac.lat - d).toFixed(2)}&lomin=${(ac.lon - d).toFixed(2)}&lamax=${(ac.lat + d).toFixed(2)}&lomax=${(ac.lon + d).toFixed(2)}`;
-          const res = await fetch(osUrl, { cache: 'no-cache' });
+          const res = await fetch(url, { cache: 'no-cache' });
           if (res.status === 429 || !res.ok) throw new Error(`HTTP ${res.status}`);
           const json = await res.json();
-          const states = Array.isArray(json.states) ? json.states : [];
-          const rawList = states.map((s) => ({
-            hex: s[0],
-            flight: (s[1] || '').trim(),
-            lon: s[5],
-            lat: s[6],
-            alt_baro: s[8] ? 'ground' : (s[7] != null ? s[7] * 3.28084 : (s[13] != null ? s[13] * 3.28084 : 0)),
-            gs: s[9] != null ? s[9] * 1.94384 : null,
-            track: s[10],
-            category: s[17] === 8 ? 'A7' : '',
-          }));
+          const rawList = Array.isArray(json.ac) ? json.ac : (Array.isArray(json.aircraft) ? json.aircraft : []);
           const list = this.normalizeAdsbList(rawList, home);
           this.adsbBackoff = false;
-          this.emit('onAdsb', { aircraft: list, intervalLabel: '15秒(OpenSky)', backoff: false });
+          this.adsbUsingBackup = false;
+          this.emit('onAdsb', { aircraft: list, intervalLabel: '2秒(LAN)', backoff: false });
           this.reportSource('aircraft', 'ok');
-          this.scheduleAdsb(15000);
+          this.scheduleAdsb(2000);
           return;
-        } catch (e2) {
-          console.warn('[Realtime] OpenSky fallback failed (30s backoff):', e2);
+        } catch (e) {
+          console.warn('[Realtime] Custom LAN ADS-B failed:', e);
+          this.adsbBackoff = true;
+          this.emit('onAdsb', { aircraft: null, intervalLabel: '30秒(待機)', backoff: true });
+          this.reportSource('aircraft', 'error');
+          this.scheduleAdsb(30000);
+          return;
         }
+      }
+
+      // 2. 公開モード：ブラウザ直結 (adsb.lol / adsb.fi) を試行 -> CORSブロック時は data.json バックアップへ自動フォールバック
+      if (!this.adsbUsingBackup) {
+        const ac = C.getApiCoords();
+        const directUrls = [
+          `https://api.adsb.lol/v2/lat/${ac.lat}/lon/${ac.lon}/dist/25`,
+          `https://opendata.adsb.fi/api/v2/lat/${ac.lat}/lon/${ac.lon}/dist/25`,
+        ];
+        for (const u of directUrls) {
+          try {
+            const res = await fetch(u, { cache: 'no-cache' });
+            if (res.status === 429 || !res.ok) throw new Error(`HTTP ${res.status}`);
+            const json = await res.json();
+            const rawList = Array.isArray(json.ac) ? json.ac : (Array.isArray(json.aircraft) ? json.aircraft : []);
+            const list = this.normalizeAdsbList(rawList, home);
+            this.adsbBackoff = false;
+            this.emit('onAdsb', { aircraft: list, intervalLabel: '10秒', backoff: false });
+            this.reportSource('aircraft', 'ok');
+            this.scheduleAdsb(10000);
+            return;
+          } catch (e) {
+            // CORS / 429 / 通信エラー時は次候補または data.json フォールバックへ
+          }
+        }
+        this.adsbUsingBackup = true;
+      }
+
+      // 3. data.json 内 aircraft スナップショットへの自動フォールバック
+      if (this.backupAircraft && this.backupAircraft.status === 'ok') {
+        const list = this.normalizeAdsbList(this.backupAircraft.items || [], home);
+        this.adsbBackoff = false;
+        const prov = this.backupAircraft.provider || 'data.json';
+        this.emit('onAdsb', { aircraft: list, intervalLabel: `5分(${prov})`, backoff: false });
+        const dt = this.backupAircraft.updated_at ? new Date(this.backupAircraft.updated_at) : new Date();
+        this.reportSource('aircraft', 'ok', isFinite(dt.getTime()) ? dt : new Date());
+        this.scheduleAdsb(60000);
+        return;
       }
 
       this.adsbBackoff = true;
@@ -837,6 +850,13 @@
             this.reportSource('weather', hasAlert ? 'alert' : 'ok');
           }
         }
+        // data.json 内 aircraft スナップショットをバックアップ登録し、公開フォールバック中なら即反映
+        if (json.aircraft && typeof json.aircraft === 'object') {
+          this.backupAircraft = json.aircraft;
+          if (C.get().adsbSource !== 'custom' && (this.adsbUsingBackup || this.adsbBackoff)) {
+            this.fetchAdsb();
+          }
+        }
         this.emit('onDataJson', { data: json, stale, ageMin: Math.round(ageMin) });
       } catch (e) {
         console.warn('[Realtime] data.json fetch failed:', e);
@@ -853,12 +873,12 @@
         const dist = haversineKm(home.lat, home.lon, a.lat, a.lon);
         if (dist > 45) return; // 半径45km以内を対象
         const brg = bearingDeg(home.lat, home.lon, a.lat, a.lon);
-        const altRaw = a.alt_baro === 'ground' ? 0 : Number(a.alt_baro ?? a.alt_geom ?? a.altitude ?? 0);
+        const altRaw = a.alt_baro === 'ground' ? 0 : Number(a.alt_baro ?? a.alt_geom ?? a.altitude ?? a.alt ?? 0);
         const alt = isFinite(altRaw) ? Math.max(0, Math.round(altRaw)) : 0;
-        const callsign = String(a.flight || a.r || hex.toUpperCase()).trim() || hex.toUpperCase();
+        const callsign = String(a.flight || a.callsign || a.r || hex.toUpperCase()).trim() || hex.toUpperCase();
         const type = String(a.t || a.type || '').trim();
         const track = isFinite(Number(a.track)) ? Number(a.track) : null;
-        const heli = isHelicopter(a);
+        const heli = a.heli === true || isHelicopter(a);
         const dir = bearingText(brg);
         const hdgText = track != null ? `${bearingText(track)}向` : '';
         const route = heli
