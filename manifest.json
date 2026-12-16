@@ -1,0 +1,20 @@
+{
+  "name": "防災・気象・奈良交通モニター",
+  "short_name": "防災モニター",
+  "description": "Androidタブレット横画面常設用 防災・気象・交通 監視ダッシュボード（視覚表示専用）",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#08121e",
+  "theme_color": "#08121e",
+  "categories": ["weather", "news", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

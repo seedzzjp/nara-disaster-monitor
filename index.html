@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#08121e">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="robots" content="noindex, nofollow">
+  <title>防災・気象・奈良交通モニター</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="level-normal">
+<div id="app">
+
+  <!-- ================= ① 最上部ステータスバー ================= -->
+  <header id="topbar">
+    <div class="tb-left">
+      <span id="statusLamp" class="lamp lamp-big lamp-ok" title="稼働ステータス"></span>
+      <h1 class="app-title">防災・気象・奈良交通モニター</h1>
+      <div id="tbMessage" class="tb-message">
+        <span class="tb-hint">各カードや項目をタップすると公式ページを開きます</span>
+      </div>
+    </div>
+    <div class="tb-right">
+      <button id="btnSettings" class="btn-settings" type="button">⚙ 自宅設定</button>
+      <span id="netStatus" class="tb-chip chip-ok">● オンライン</span>
+      <span id="batStatus" class="tb-chip">🔌 --</span>
+      <span id="clockText" class="tb-clock">----/--/-- (-) --:--</span>
+    </div>
+  </header>
+
+  <!-- ================= ② メイン3カラム ================= -->
+  <main id="main">
+
+    <!-- ---------- 左列：地震・河川 ---------- -->
+    <section class="col col-left">
+
+      <!-- 緊急地震速報・強震モニタ -->
+      <article class="card card-eew" id="cardEew">
+        <div class="card-head">
+          <a class="card-title" data-link="kmoni" target="_blank" rel="noopener noreferrer">緊急地震速報・強震モニタ</a>
+          <a class="ext" data-link="kmoni" target="_blank" rel="noopener noreferrer">↗公式</a>
+        </div>
+        <a id="eewBanner" class="eew-banner banner-ok" data-link="jmaQuake" target="_blank" rel="noopener noreferrer">緊急地震速報：なし（正常監視中）</a>
+        <div class="eew-body">
+          <div class="kmoni-wrap">
+            <div id="mapKmoni" class="map map-dark"></div>
+            <div class="kmoni-scale" aria-label="震度カラースケール">
+              <span style="--c:#d30000">7</span><span style="--c:#ff1a00">6強</span><span style="--c:#ff4d00">6弱</span><span style="--c:#ff8c00">5強</span><span style="--c:#ffbf00">5弱</span><span style="--c:#ffee00">4</span><span style="--c:#7fe050">3</span><span style="--c:#36c0a8">2</span><span style="--c:#2a7fd4">1</span><span style="--c:#1f3a8a">0</span>
+            </div>
+            <a class="map-caption" data-link="kmoni" target="_blank" rel="noopener noreferrer">リアルタイム強震モニタ（表示枠）</a>
+          </div>
+          <div class="eew-side">
+            <dl class="info-rows" id="eewInfo">
+              <div class="info-row"><dt>津波予報</dt><dd id="tsunamiStatus">-</dd></div>
+              <div class="info-row"><dt>EEW回線</dt><dd id="eewLine">-</dd></div>
+              <div class="info-row"><dt>監視ステータス</dt><dd id="monitorStatus">-</dd></div>
+              <div class="info-row"><dt>最大予測震度</dt><dd id="maxIntensity">-</dd></div>
+            </dl>
+            <div class="subpanel">
+              <div class="subpanel-head">
+                <span>■ 最新の地震情報（直近3件）</span>
+                <a class="ext" data-link="jmaQuake" target="_blank" rel="noopener noreferrer">↗気象庁</a>
+              </div>
+              <ul id="quakeList" class="quake-list"></ul>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 地震情報 ＆ 河川水位推移 -->
+      <article class="card card-river" id="cardRiver">
+        <div class="card-head">
+          <a class="card-title" data-link="river" target="_blank" rel="noopener noreferrer">地震情報 ＆ 河川水位推移（自宅周辺）</a>
+          <span class="ext-group">
+            <a class="ext" data-link="jmaQuake" target="_blank" rel="noopener noreferrer">↗気象庁</a><span class="ext-sep">・</span><a class="ext" data-link="river" target="_blank" rel="noopener noreferrer">川の防災</a>
+          </span>
+        </div>
+        <div class="subhead">
+          <div class="tabs" role="tablist">
+            <button type="button" class="tab" data-tab="quake" role="tab">地震震度</button>
+            <button type="button" class="tab active" data-tab="river" role="tab">河川水位グラフ</button>
+          </div>
+          <span id="riverUpdateType" class="update-type">10分毎更新（ダミー）</span>
+        </div>
+        <a id="riverAlertBanner" class="river-alert hidden" data-link="river" target="_blank" rel="noopener noreferrer"></a>
+        <div class="river-body">
+          <div class="river-map-wrap">
+            <div id="mapRiver" class="map"></div>
+            <div class="legend" id="riverLegend">
+              <span><i style="--c:var(--river-normal)"></i>平常</span>
+              <span><i style="--c:var(--river-caution)"></i>注意</span>
+              <span><i style="--c:var(--river-evac)"></i>避難判断</span>
+              <span><i style="--c:var(--river-danger)"></i>氾濫危険</span>
+            </div>
+          </div>
+          <div id="riverCharts" class="river-charts"></div>
+          <div id="quakeIntensityPanel" class="quake-intensity hidden"></div>
+        </div>
+      </article>
+    </section>
+
+    <!-- ---------- 中央列：気象・消防・停電・ニュース ---------- -->
+    <section class="col col-center">
+
+      <!-- 天気 ＆ 雨雲レーダー -->
+      <article class="card card-weather" id="cardWeather">
+        <div class="card-head">
+          <a class="card-title" data-link="jmaForecast" target="_blank" rel="noopener noreferrer">奈良・田原本の天気 ＆ 雨雲レーダー</a>
+          <a class="ext" data-link="jmaForecast" target="_blank" rel="noopener noreferrer">↗気象庁</a>
+        </div>
+        <div class="weather-body">
+          <div class="radar-wrap">
+            <div id="mapRadar" class="map"></div>
+            <div class="radar-ui">
+              <button id="radarPlay" type="button" class="radar-btn" aria-label="再生/一時停止">❚❚</button>
+              <input id="radarSlider" type="range" min="0" max="12" value="12" step="1">
+              <span id="radarTime" class="radar-time">--:--</span>
+            </div>
+            <a class="map-badge" data-link="jmaNowc" target="_blank" rel="noopener noreferrer">雨雲レーダー ↗</a>
+          </div>
+          <div class="weather-side">
+            <div class="wx-now">
+              <a class="wx-now-main" data-link="jmaForecast" target="_blank" rel="noopener noreferrer">
+                <span id="wxIcon" class="wx-icon">☀️</span>
+                <span class="wx-now-text">
+                  <span id="wxTemp" class="wx-temp">--<small>℃</small></span>
+                  <span id="wxTelop" class="wx-telop">--</span>
+                </span>
+              </a>
+              <div class="analog-clock-wrap">
+                <svg id="analogClock" class="analog-clock" viewBox="0 0 100 100" aria-label="アナログ時計"></svg>
+              </div>
+            </div>
+            <a id="wxWarnings" class="wx-warnings warn-none" data-link="jmaWarning" target="_blank" rel="noopener noreferrer"></a>
+            <div class="wx-forecast">
+              <div id="wxDaily" class="wx-daily"></div>
+              <div id="wxHourly" class="wx-hourly"></div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 消防・停電 -->
+      <article class="card card-fire" id="cardFire">
+        <div class="card-head">
+          <a class="card-title" data-link="fire" target="_blank" rel="noopener noreferrer">奈良県広域消防組合 ｜ 災害・出動 ＆ 停電</a>
+          <a class="ext" data-link="fire" target="_blank" rel="noopener noreferrer">↗公式</a>
+        </div>
+        <div class="fire-summary">
+          <a class="fs-item" data-link="fire" target="_blank" rel="noopener noreferrer">現在出動 <b id="fireCount">-</b> 件</a>
+          <a id="outageSummary" class="fs-item" data-link="kanden" target="_blank" rel="noopener noreferrer">関西電力送配電（田原本町）停電：-</a>
+        </div>
+        <ul id="fireList" class="fire-list"></ul>
+      </article>
+
+      <!-- ニュース -->
+      <article class="card card-news" id="cardNews">
+        <div class="card-head">
+          <a class="card-title" data-link="nhk" target="_blank" rel="noopener noreferrer">最新ニュース（NHK）</a>
+          <a class="ext" data-link="nhk" target="_blank" rel="noopener noreferrer">↗公式</a>
+        </div>
+        <ul id="newsList" class="news-list"></ul>
+      </article>
+    </section>
+
+    <!-- ---------- 右列：交通・航空機 ---------- -->
+    <section class="col col-right">
+
+      <article class="card card-traffic" id="cardTraffic">
+        <div class="card-head">
+          <a class="card-title" data-link="kintetsu" target="_blank" rel="noopener noreferrer">鉄道・道路運行情報（奈良エリア）</a>
+          <a class="ext" data-link="kintetsu" target="_blank" rel="noopener noreferrer">↗各社公式</a>
+        </div>
+        <ul id="trafficList" class="traffic-list"></ul>
+      </article>
+
+      <article class="card card-adsb" id="cardAdsb">
+        <div class="card-head">
+          <a class="card-title" data-link="adsb" target="_blank" rel="noopener noreferrer">自宅上空 航空機モニター（ADS-B）</a>
+          <a class="ext" data-link="adsb" target="_blank" rel="noopener noreferrer">↗ADS-B</a>
+        </div>
+        <div class="adsb-body">
+          <div class="adsb-map-wrap">
+            <div id="mapAdsb" class="map map-dark"></div>
+          </div>
+          <div class="adsb-side">
+            <ul id="aircraftList" class="aircraft-list"></ul>
+            <div id="adsbSummary" class="adsb-summary"></div>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <!-- ================= ③ 最下部データ取得状況バー ================= -->
+  <footer id="bottombar">
+    <span class="bb-title">データ取得状況</span>
+    <div id="sourceStatus" class="bb-items"></div>
+    <div class="bb-right">
+      <span id="overallNet" class="bb-overall">総合：正常</span>
+      <span id="nextUpdate" class="bb-next">次回更新 --s</span>
+    </div>
+  </footer>
+</div>
+
+<!-- ================= ⚙ 自宅設定モーダル ================= -->
+<div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="modal-backdrop" data-close></div>
+  <form id="settingsForm" class="modal-panel" autocomplete="off">
+    <div class="modal-head">
+      <h2 id="settingsTitle">⚙ 自宅設定</h2>
+      <button type="button" class="modal-x" data-close aria-label="閉じる">✕</button>
+    </div>
+    <p class="modal-note">🔒 ここでの設定はこの端末のブラウザ（localStorage）にのみ保存され、コードやサーバーには一切送信・保存されません。</p>
+    <div class="modal-grid">
+      <fieldset>
+        <legend>自宅の位置</legend>
+        <label>緯度<input type="number" step="any" min="20" max="46" name="homeLat" placeholder="未入力時：34.5542（代表値）"></label>
+        <label>経度<input type="number" step="any" min="122" max="154" name="homeLon" placeholder="未入力時：135.7928（代表値）"></label>
+        <label class="chk"><input type="checkbox" name="roundCoords"> 外部API送信時に座標を丸める（小数点2桁・約1km単位）</label>
+        <p class="hint">丸めON時、外部APIには丸めた座標のみを送信し、端末内の正確な座標は地図ピン表示にのみ使用します。</p>
+        <p class="hint" id="coordPreview"></p>
+      </fieldset>
+      <fieldset>
+        <legend>自宅ピン</legend>
+        <label>表示ラベル<input type="text" name="homeLabel" maxlength="12" placeholder="自宅"></label>
+        <label class="chk"><input type="checkbox" name="hideHomePin"> 自宅ピンを地図に表示しない</label>
+      </fieldset>
+      <fieldset>
+        <legend>ADS-B 取得先</legend>
+        <label class="chk"><input type="radio" name="adsbSource" value="airplanes.live"> api.airplanes.live（デフォルト）</label>
+        <label class="chk"><input type="radio" name="adsbSource" value="custom"> 自宅LANの dump1090 JSON URL</label>
+        <label>カスタムURL<input type="url" name="adsbCustomUrl" placeholder="http://192.168.x.x/dump1090/data/aircraft.json"></label>
+        <label>data.json 取得URL（空欄時は自動判定）<input type="text" name="dataJsonUrl" placeholder="自動: GitHub dataブランチ / ./data.json"></label>
+      </fieldset>
+      <fieldset>
+        <legend>長時間稼働対策</legend>
+        <label>深夜自動リロード時刻<input type="time" name="reloadTime"></label>
+        <label class="chk"><input type="checkbox" name="autoReload"> 自動リロードを有効にする</label>
+        <p class="hint">警報・特別警報・緊急地震速報・津波警報の発令中は自動リロードをスキップします。</p>
+      </fieldset>
+    </div>
+    <div class="modal-foot">
+      <button type="button" id="btnResetSettings" class="btn btn-ghost">初期値に戻す</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost" data-close>キャンセル</button>
+      <button type="submit" class="btn btn-primary">保存</button>
+    </div>
+  </form>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="js/config.js"></script>
+<script src="js/mockData.js"></script>
+<script src="js/maps.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/realtime.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

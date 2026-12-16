@@ -1,0 +1,11 @@
+# ローカルテスト用 data.json（本番は data 孤立ブランチのみで管理）
+data.json
+
+# Python / OS / IDE
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+*.log
