@@ -2,13 +2,12 @@
  * Service Worker — アプリシェルキャッシュ / オフライン耐性
  * - アプリシェル: network-first（オフライン時はキャッシュから起動）/ Leaflet CDN: stale-while-revalidate
  * - 地図タイル: cache-first（上限件数でトリム）
- * - データAPI（フェーズ2以降の data/*.json 等）: network-first → キャッシュフォールバック
+ * - data.json / raw.githubusercontent.com / 外部API: network-only（キャッシュせず常に最新取得）
  * ※ バージョン更新時は CACHE_VERSION を変更すること
  * ========================================================= */
-const CACHE_VERSION = 'v4.1.0-phase4';
+const CACHE_VERSION = 'v4.3.1-phase4';
 const SHELL_CACHE = `shell-${CACHE_VERSION}`;
 const TILE_CACHE = `tiles-${CACHE_VERSION}`;
-const DATA_CACHE = `data-${CACHE_VERSION}`;
 const TILE_LIMIT = 600;
 
 const APP_SHELL = [
@@ -46,7 +45,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => Promise.all(
-      keys.filter((k) => ![SHELL_CACHE, TILE_CACHE, DATA_CACHE].includes(k)).map((k) => caches.delete(k))
+      keys.filter((k) => ![SHELL_CACHE, TILE_CACHE].includes(k)).map((k) => caches.delete(k))
     )).then(() => self.clients.claim())
   );
 });
@@ -106,9 +105,11 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(tileCacheFirst(req));
     return;
   }
-  // 同一オリジンの data/ 配下 または data.json（GitHub Actions 生成データ）
-  if (url.origin === self.location.origin && (url.pathname.includes('/data/') || url.pathname.endsWith('/data.json'))) {
-    event.respondWith(networkFirst(req));
+  // data.json / raw.githubusercontent.com / 外部API は一切キャッシュせず network-only で素通りさせる
+  if (
+    url.hostname === 'raw.githubusercontent.com'
+    || (url.origin === self.location.origin && (url.pathname.includes('/data/') || url.pathname.endsWith('/data.json')))
+  ) {
     return;
   }
   // アプリシェル：同一オリジンは network-first（更新を即反映・オフライン時はキャッシュ）

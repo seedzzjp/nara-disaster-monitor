@@ -182,15 +182,27 @@
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
 
-    // X軸時刻ラベル（左端: -12h、右端: 最新時刻）
+    // X軸時刻ラベル（左右両端の2点のみ、絶対に重ならないよう幅チェック）
+    const startTime = hist[0].time || '-12h';
     const latestTime = hist[hist.length - 1].time || '現在';
-    ctx.fillStyle = '#6f89a6';
+    const xFs = Math.max(8, Math.min(10, fs));
+    ctx.font = `${xFs}px "Noto Sans JP", system-ui, sans-serif`;
+    const wLeft = ctx.measureText(startTime).width;
+    const wRight = ctx.measureText(latestTime).width;
     ctx.textBaseline = 'bottom';
-    ctx.textAlign = 'left';
-    ctx.fillText(hist[0].time || '-12h', padL, h - 1);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#a9bfd6';
-    ctx.fillText(latestTime, padL + iw, h - 1);
+    if (wLeft + wRight + 8 <= iw) {
+      ctx.fillStyle = '#6f89a6';
+      ctx.textAlign = 'left';
+      ctx.fillText(startTime, padL, h - 1);
+      ctx.fillStyle = '#a9bfd6';
+      ctx.textAlign = 'right';
+      ctx.fillText(latestTime, padL + iw, h - 1);
+    } else {
+      // 極端に狭い場合でも最新時刻のみ右端にくっきり表示
+      ctx.fillStyle = '#a9bfd6';
+      ctx.textAlign = 'right';
+      ctx.fillText(latestTime, padL + iw, h - 1);
+    }
   }
 
   const MonitorCharts = {
@@ -220,7 +232,7 @@
             <span class="rc-status s-${esc(lv)}">${LEVEL_LABEL[lv] || esc(lv)}</span>
           </div>
           <div class="rc-metrics">${valHtml}</div>
-          <div class="rc-thresh">氾濫危険 ${dangerStr} ｜ 避難判断 ${evacStr}</div>
+          <div class="rc-thresh">危険 ${dangerStr} ｜ 避難 ${evacStr}</div>
           <div class="rc-chart">${isErr ? '<div class="rc-err">取得エラー（公式で確認）</div>' : '<canvas></canvas>'}</div>
         </a>`;
       }).join('');

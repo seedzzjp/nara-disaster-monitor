@@ -423,35 +423,61 @@
       this.connectP2pWs();
       this.probeKmoniImage();
 
-      // ② 気象庁 警報・注意報（5分ごと）
-      this.fetchJmaWarnings();
-      this.timers.push(setInterval(() => this.fetchJmaWarnings(), 5 * 60 * 1000));
-
-      // ③ Open-Meteo 天気予報（15分ごと）
-      this.fetchWeather();
-      this.timers.push(setInterval(() => this.fetchWeather(), 15 * 60 * 1000));
-
-      // ④ RainViewer 雨雲レーダー（5分ごと）
-      this.fetchRainViewer();
-      this.timers.push(setInterval(() => this.fetchRainViewer(), 5 * 60 * 1000));
+      // ②〜⑥ 定期取得タスク（setInterval 直置きではなく、時刻差で判定するウォッチドッグ方式）
+      //   タブレット放置・スリープでタイマーが間引かれても、復帰後の最初の tick で必ず再取得される
+      this.tasks = [
+        { name: 'jma',     ms: 5 * 60 * 1000,  fn: () => this.fetchJmaWarnings(), last: 0 }, // 気象庁 警報・注意報
+        { name: 'weather', ms: 15 * 60 * 1000, fn: () => this.fetchWeather(),     last: 0 }, // Open-Meteo
+        { name: 'radar',   ms: 5 * 60 * 1000,  fn: () => this.fetchRainViewer(),  last: 0 }, // RainViewer
+        { name: 'data',    ms: 3 * 60 * 1000,  fn: () => this.fetchDataJson(),    last: 0 }, // GitHub Actions data.json
+      ];
+      this.runDueTasks();
+      this.timers.push(setInterval(() => this.watchdog(), 20 * 1000));
 
       // ⑤ ADS-B 航空機（公開10秒 / LAN 2秒 / エラー時30秒バックオフ）
       this.scheduleAdsb(0);
 
-      // ⑥ GitHub Actions data.json 定期取得（起動時＋3分ごと）
-      this.fetchDataJson();
-      this.timers.push(setInterval(() => this.fetchDataJson(), 3 * 60 * 1000));
-
-      // オンライン復帰時に即座に再接続・再取得
-      this._onOnline = () => {
-        if (!this.ws || this.ws.readyState > 1) { this.wsRetry = 0; this.connectP2pWs(); }
-        this.fetchJmaWarnings();
-        this.fetchWeather();
-        this.fetchRainViewer();
-        this.fetchDataJson();
-        this.scheduleAdsb(200);
-      };
+      // オンライン復帰・画面復帰時に即座に再接続・全項目再取得
+      this._onOnline = () => this.refreshAll('online');
+      this._onVisible = () => { if (document.visibilityState === 'visible') this.refreshAll('visible'); };
       global.addEventListener('online', this._onOnline);
+      document.addEventListener('visibilitychange', this._onVisible);
+      global.addEventListener('pageshow', this._onVisible);
+    }
+
+    /** 期限が来たタスクを実行 */
+    runDueTasks(force) {
+      const now = Date.now();
+      (this.tasks || []).forEach((t) => {
+        if (force || now - t.last >= t.ms) {
+          t.last = now;
+          try { t.fn(); } catch (e) { console.warn('[Realtime] task failed', t.name, e); }
+        }
+      });
+    }
+
+    /** ウォッチドッグ：期限切れタスク・停止したADS-Bループ・切断WSを自動復帰 */
+    watchdog() {
+      if (!this.running) return;
+      this.runDueTasks(false);
+      const adsbLimit = this.adsbBackoff ? 45000 : 75000;
+      if (Date.now() - (this.lastAdsbAt || 0) > adsbLimit) this.scheduleAdsb(0);
+      if (!this.ws || this.ws.readyState > 1) {
+        if (!this.wsTimer || Date.now() - (this.lastWsAttemptAt || 0) > 35000) {
+          this.wsRetry = 0;
+          this.connectP2pWs();
+        }
+      }
+    }
+
+    /** 画面復帰・オンライン復帰時の強制全再取得 */
+    refreshAll(reason) {
+      if (!this.running) return;
+      console.info('[Realtime] refreshAll:', reason);
+      if (!this.ws || this.ws.readyState > 1) { this.wsRetry = 0; this.connectP2pWs(); }
+      this.fetchP2pHistory();
+      this.runDueTasks(true);
+      this.scheduleAdsb(200);
     }
 
     stop() {
@@ -463,6 +489,10 @@
       this.timers = [];
       if (this.ws) { try { this.ws.close(); } catch (e) { /* noop */ } this.ws = null; }
       if (this._onOnline) global.removeEventListener('online', this._onOnline);
+      if (this._onVisible) {
+        document.removeEventListener('visibilitychange', this._onVisible);
+        global.removeEventListener('pageshow', this._onVisible);
+      }
     }
 
     /** 自宅設定変更時（座標・丸め・ADS-B URL・data.json URL）に即時反映 */
@@ -514,6 +544,7 @@
 
     connectP2pWs() {
       if (!this.running) return;
+      this.lastWsAttemptAt = Date.now();
       clearTimeout(this.wsTimer);
       if (this.ws) { try { this.ws.close(); } catch (e) { /* noop */ } }
 
@@ -754,6 +785,7 @@
 
     async fetchAdsb() {
       if (!this.running) return;
+      this.lastAdsbAt = Date.now();
       const isCustom = C.get().adsbSource === 'custom';
       const home = C.getDisplayCoords(); // 距離計算は端末内の自宅座標を使用
 
@@ -838,7 +870,7 @@
         const json = await res.json();
         const genMs = json.generated_at ? Date.parse(json.generated_at) : NaN;
         const ageMin = isFinite(genMs) ? Math.max(0, (Date.now() - genMs) / 60000) : 0;
-        const stale = isFinite(genMs) && ageMin >= 30;
+        const stale = isFinite(genMs) && ageMin >= 60;
 
         // 気象庁警報バックアップを登録し、直結取得失敗中なら即座にフォールバック反映
         if (json.jma_warnings && json.jma_warnings.status === 'ok' && Array.isArray(json.jma_warnings.items)) {

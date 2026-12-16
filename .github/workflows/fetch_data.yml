@@ -2,8 +2,8 @@ name: Fetch Public Hazard Data
 
 on:
   schedule:
-    # 毎時00分・30分の混雑を回避しつつ5分間隔で更新
-    - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
+    # GitHub Actions 無料枠の混雑によるスキップ・遅延を防ぐため10分間隔で実行
+    - cron: '3,13,23,33,43,53 * * * *'
   workflow_dispatch:
 
 concurrency:

@@ -186,7 +186,7 @@
     const d = state.data;
     const box = $('tbMessage');
     if (!d.alerts.length) {
-      box.innerHTML = '<span class="tb-hint">各カードや項目をタップすると公式ページを開きます</span>';
+      box.innerHTML = '';
       return;
     }
     const a = d.alerts[state.alertIdx % d.alerts.length];
@@ -197,11 +197,15 @@
   }
 
   function renderClock(now) {
-    const wd = WD[now.getDay()];
+    const dayIdx = now.getDay();
+    const wd = WD[dayIdx];
     $('clockText').textContent = `${now.getFullYear()}/${pad(now.getMonth() + 1)}/${pad(now.getDate())} (${wd}) ${pad(now.getHours())}:${pad(now.getMinutes())}`;
     const dcDate = $('wxClockDate');
     const dcTime = $('wxClockTime');
-    if (dcDate) dcDate.textContent = `${pad(now.getMonth() + 1)}/${pad(now.getDate())} (${wd})`;
+    if (dcDate) {
+      const wdCls = dayIdx === 0 ? 'sun' : (dayIdx === 6 ? 'sat' : '');
+      dcDate.innerHTML = `${pad(now.getMonth() + 1)}/${pad(now.getDate())} <span class="dc-wd ${wdCls}">(${wd})</span>`;
+    }
     if (dcTime) dcTime.textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
     const h = (now.getHours() % 12) * 30 + now.getMinutes() * 0.5;
     const m = now.getMinutes() * 6 + now.getSeconds() * 0.1;
@@ -451,7 +455,7 @@
   /* ---------------- 右列：ADS-B ---------------- */
   function renderAdsb() {
     const list = state.data.aircraft.slice().sort((a, b) => a.dist - b.dist);
-    $('aircraftList').innerHTML = list.slice(0, 6).map((a) => `
+    $('aircraftList').innerHTML = list.slice(0, 5).map((a) => `
       <li class="${a.heli ? 'heli' : ''}"><a data-link="adsb">
         <span class="ac-call">${a.heli ? '🚁 ' : ''}${esc(a.callsign)} <small class="st-muted">${esc(a.type)}</small></span>
         <span class="ac-alt">${Number(a.alt).toLocaleString()}ft</span>
@@ -474,13 +478,19 @@
     ['eew', '地震速報'], ['intensity', '震度情報'], ['weather', '雨雲・天気'], ['river', '河川水位'],
     ['fire', '消防出動'], ['outage', '停電情報'], ['traffic', '鉄道・道路'], ['aircraft', '航空機'], ['news', 'ニュース'],
   ];
+  function toHm(str) {
+    const m = String(str || '').match(/(\d{2}:\d{2})/);
+    return m ? m[1] : '--:--';
+  }
   function renderSources() {
     const s = state.data.sources;
     $('sourceStatus').innerHTML = SOURCE_LABELS.map(([k, name]) => {
       const x = s[k] || { status: 'error', time: '--:--:--' };
       const lamp = x.status === 'error' ? 'lamp-error' : x.status === 'alert' ? 'lamp-warn' : 'lamp-ok';
-      const timeTxt = x.status === 'error' ? `エラー ${esc(x.time)}` : esc(x.time);
-      return `<span class="src s-${x.status === 'error' ? 'error' : x.status === 'alert' ? 'alert' : 'ok'}" title="${esc(name)}">
+      const hmOnly = toHm(x.time);
+      const isDelayed = String(x.time || '').includes('遅延');
+      const timeTxt = x.status === 'error' ? 'エラー' : (isDelayed ? `遅延 ${hmOnly}` : hmOnly);
+      return `<span class="src s-${x.status === 'error' ? 'error' : x.status === 'alert' ? 'alert' : 'ok'}" title="${esc(name)} (${esc(x.time)})">
         <span class="lamp ${lamp}"></span><span class="src-name">${esc(name)}</span><span class="src-time">${timeTxt}</span></span>`;
     }).join('');
     renderOverall();
