@@ -454,15 +454,25 @@
       }, 5000);
     }
     const stLabel = { active: '出動中', done: '完了', out: '鎮火' };
-    $('fireList').innerHTML = f.incidents.slice(0, 4).map((x) => {
-      const kind = ['救急', '救助', '火災', '警戒'].includes(x.kind) ? x.kind : 'その他';
-      return `<li><a data-link="fire">
-        <span class="kind k-${kind}">${esc(x.kind)}</span>
-        <span class="f-time">${esc(x.time)}</span>
-        <span class="f-text">${x.isLocal ? '★ ' : ''}${esc(x.area)} ／ ${esc(x.text)}</span>
-        <span class="f-state ${esc(x.state)}">${stLabel[x.state] || esc(x.state)}</span>
-      </a></li>`;
-    }).join('') || '<li><a data-link="fire"><span class="f-text st-muted">現在、公開中の出動情報はありません</span></a></li>';
+    const activeItems = (f.incidents || []).slice(0, 4);
+    const histItems = (f.history || []).slice(0, 4);
+    const displayList = f.activeCount > 0 ? activeItems : (histItems.length > 0 ? histItems : activeItems);
+    const isHistMode = f.activeCount === 0 && displayList.length > 0;
+    const headerRow = isHistMode
+      ? '<li class="fire-hist-head"><span class="st-muted">現在出動なし・直近履歴</span></li>'
+      : '';
+    $('fireList').innerHTML = displayList.length > 0
+      ? headerRow + displayList.map((x) => {
+          const kind = ['救急', '救助', '火災', '警戒'].includes(x.kind) ? x.kind : 'その他';
+          const timeStr = isHistMode && x.date ? `${x.date} ${x.time}` : x.time;
+          return `<li class="${isHistMode ? 'fire-hist-item' : ''}"><a data-link="fire">
+            <span class="kind k-${kind}">${esc(x.kind)}</span>
+            <span class="f-time">${esc(timeStr)}</span>
+            <span class="f-text">${x.isLocal ? '★ ' : ''}${esc(x.area)}${x.text ? ' ／ ' + esc(x.text) : ''}</span>
+            <span class="f-state ${esc(x.state)}">${stLabel[x.state] || esc(x.state)}</span>
+          </a></li>`;
+        }).join('')
+      : '<li><a data-link="fire"><span class="f-text st-muted">履歴なし（公式で確認）</span></a></li>';
     setCardAlert('cardFire', f.outage.state === 'outage' || f.activeCount >= 5 ? 'warn' : null);
     applyLinks($('cardFire'));
   }
@@ -502,7 +512,7 @@
   /* ---------------- 右列：ADS-B ---------------- */
   function renderAdsb() {
     const list = state.data.aircraft.slice().sort((a, b) => a.dist - b.dist);
-    $('aircraftList').innerHTML = list.slice(0, 4).map((a) => `
+    $('aircraftList').innerHTML = list.slice(0, 5).map((a) => `
       <li class="${a.heli ? 'heli' : ''}"><a data-link="adsb">
         <span class="ac-call">${a.heli ? '🚁 ' : ''}${esc(a.callsign)} <small class="st-muted">${esc(a.type)}</small></span>
         <span class="ac-alt">${Number(a.alt).toLocaleString()}ft</span>
@@ -510,11 +520,15 @@
         <span class="ac-dist">${Number(a.dist).toFixed(1)}km</span>
       </a></li>`).join('') || '<li class="st-muted">検出機体なし（半径45km以内）</li>';
     const nearest = list[0];
-    const src = C.get().adsbSource === 'custom' ? 'LAN dump1090' : 'airplanes.live';
+    const src = C.get().adsbSource === 'custom' ? 'LAN dump1090' : 'adsb.lol';
+    const fetchedStr = state.data.adsbFetchedAt
+      ? `${String(state.data.adsbFetchedAt.getHours()).padStart(2, '0')}:${String(state.data.adsbFetchedAt.getMinutes()).padStart(2, '0')}`
+      : '--:--';
+    const interpTxt = state.data.adsbInterpolating ? '補間稼働中(1秒)' : (state.data.adsbInterval || '待機');
     $('adsbSummary').innerHTML = `
-      <div><span>検出機数</span><b>${list.length}機</b></div>
-      <div><span>最接近機</span><b>${nearest ? `${esc(nearest.callsign)} ${nearest.dist.toFixed(1)}km` : '―'}</b></div>
-      <div><span>更新間隔</span><b>${esc(state.data.adsbInterval)}</b></div>`;
+      <div><span>検出 / 最接近</span><b>${list.length}機 / ${nearest ? `${esc(nearest.callsign)} ${nearest.dist.toFixed(1)}km` : '―'}</b></div>
+      <div><span>API取得(3分)</span><b>${fetchedStr}</b></div>
+      <div><span>予測補間</span><b>${esc(interpTxt)}</b></div>`;
     $('adsbSummary').title = `取得先：${src}`;
     M.renderAdsb(state.data.aircraft, C.APP.adsbRadiusKm);
     applyLinks($('cardAdsb'));
@@ -624,15 +638,18 @@
       const stMap = { '出動中': 'active', '完了': 'done', '鎮火': 'out' };
       const isErr = f.status === 'error';
       if (!isErr) {
-        state.data.fire.activeCount = Number(f.active_count || 0);
-        state.data.fire.incidents = (f.items || []).slice(0, 4).map((x) => ({
+        const mapFireItem = (x) => ({
           kind: x.type || 'その他',
+          date: x.date || '',
           time: x.time || '--:--',
           area: x.location || '',
           text: x.detail || '',
           state: stMap[x.status] || 'done',
           isLocal: !!x.is_local,
-        }));
+        });
+        state.data.fire.activeCount = Number(f.active_count || 0);
+        state.data.fire.incidents = (f.items || []).slice(0, 4).map(mapFireItem);
+        state.data.fire.history = (f.history || []).slice(0, 20).map(mapFireItem);
       }
       const fTs = isoToHms(isErr ? f.last_success_at : f.updated_at);
       state.data.sources.fire = {
@@ -809,9 +826,11 @@
         state.radarLatest = latest;
         renderRadarLatest();
       },
-      onAdsb({ aircraft, intervalLabel }) {
+      onAdsb({ aircraft, intervalLabel, fetchedAt, interpolating }) {
         if (!state.data) return;
         state.data.adsbInterval = intervalLabel;
+        if (fetchedAt) state.data.adsbFetchedAt = fetchedAt;
+        state.data.adsbInterpolating = !!interpolating;
         if (Array.isArray(aircraft)) state.data.aircraft = aircraft;
         renderAdsb();
       },

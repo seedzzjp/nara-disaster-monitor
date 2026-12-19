@@ -458,9 +458,10 @@
 
     /** ウォッチドッグ：期限切れタスク・停止したADS-Bループ・切断WSを自動復帰 */
     watchdog() {
-      if (!this.running) return;
+      if (!this.running || document.hidden) return;
       this.runDueTasks(false);
-      const adsbLimit = this.adsbBackoff ? 45000 : 75000;
+      const normalMs = this.getAdsbNormalIntervalMs();
+      const adsbLimit = this.adsbBackoff ? 320000 : (normalMs + 15000);
       if (Date.now() - (this.lastAdsbAt || 0) > adsbLimit) this.scheduleAdsb(0);
       if (!this.ws || this.ws.readyState > 1) {
         if (!this.wsTimer || Date.now() - (this.lastWsAttemptAt || 0) > 35000) {
@@ -472,12 +473,18 @@
 
     /** 画面復帰・オンライン復帰時の強制全再取得 */
     refreshAll(reason) {
-      if (!this.running) return;
+      if (!this.running || document.hidden) return;
       console.info('[Realtime] refreshAll:', reason);
       if (!this.ws || this.ws.readyState > 1) { this.wsRetry = 0; this.connectP2pWs(); }
       this.fetchP2pHistory();
       this.runDueTasks(true);
-      this.scheduleAdsb(200);
+      const elapsed = Date.now() - (this.lastAdsbAt || 0);
+      if (reason !== 'visible' || elapsed >= this.getAdsbNormalIntervalMs()) {
+        this.scheduleAdsb(200);
+      } else {
+        const remaining = Math.max(200, this.getAdsbNormalIntervalMs() - elapsed);
+        this.scheduleAdsb(remaining);
+      }
     }
 
     stop() {
@@ -774,20 +781,23 @@
 
     /* ---------- ⑤ ADS-B 航空機 ---------- */
     getAdsbNormalIntervalMs() {
-      return C.get().adsbSource === 'custom' ? 2000 : 10000;
+      return C.get().adsbSource === 'custom' ? 2000 : ((C.APP.adsbIntervalSec || 180) * 1000);
     }
 
     scheduleAdsb(delayMs) {
       if (!this.running) return;
       clearTimeout(this.adsbTimer);
+      if (document.hidden) return;
       this.adsbTimer = setTimeout(() => this.fetchAdsb(), delayMs);
     }
 
     async fetchAdsb() {
-      if (!this.running) return;
+      if (!this.running || document.hidden) return;
       this.lastAdsbAt = Date.now();
       const isCustom = C.get().adsbSource === 'custom';
       const home = C.getDisplayCoords(); // 距離計算は端末内の自宅座標を使用
+      const normalMs = this.getAdsbNormalIntervalMs();
+      const backoffMs = (C.APP.adsbBackoffSec || 300) * 1000;
 
       // 1. カスタム LAN dump1090 URL が指定されている場合は最優先
       if (isCustom) {
@@ -798,64 +808,71 @@
           const json = await res.json();
           const rawList = Array.isArray(json.ac) ? json.ac : (Array.isArray(json.aircraft) ? json.aircraft : []);
           const list = this.normalizeAdsbList(rawList, home);
+          this.lastValidAircraft = list;
           this.adsbBackoff = false;
           this.adsbUsingBackup = false;
-          this.emit('onAdsb', { aircraft: list, intervalLabel: '2秒(LAN)', backoff: false });
+          this.emit('onAdsb', { aircraft: list, intervalLabel: '2秒(LAN)', fetchedAt: new Date(), interpolating: false, backoff: false });
           this.reportSource('aircraft', 'ok');
           this.scheduleAdsb(2000);
           return;
         } catch (e) {
           console.warn('[Realtime] Custom LAN ADS-B failed:', e);
           this.adsbBackoff = true;
-          this.emit('onAdsb', { aircraft: null, intervalLabel: '30秒(待機)', backoff: true });
-          this.reportSource('aircraft', 'error');
+          this.emit('onAdsb', { aircraft: this.lastValidAircraft || null, intervalLabel: '30秒(待機)', interpolating: false, backoff: true });
+          this.reportSource('aircraft', this.lastValidAircraft ? 'ok' : 'error');
           this.scheduleAdsb(30000);
           return;
         }
       }
 
-      // 2. 公開モード：ブラウザ直結 (adsb.lol / adsb.fi) を試行 -> CORSブロック時は data.json バックアップへ自動フォールバック
-      if (!this.adsbUsingBackup) {
-        const ac = C.getApiCoords();
-        const directUrls = [
-          `https://api.adsb.lol/v2/lat/${ac.lat}/lon/${ac.lon}/dist/25`,
-          `https://opendata.adsb.fi/api/v2/lat/${ac.lat}/lon/${ac.lon}/dist/25`,
-        ];
-        for (const u of directUrls) {
-          try {
-            const res = await fetch(u, { cache: 'no-cache' });
-            if (res.status === 429 || !res.ok) throw new Error(`HTTP ${res.status}`);
-            const json = await res.json();
-            const rawList = Array.isArray(json.ac) ? json.ac : (Array.isArray(json.aircraft) ? json.aircraft : []);
-            const list = this.normalizeAdsbList(rawList, home);
-            this.adsbBackoff = false;
-            this.emit('onAdsb', { aircraft: list, intervalLabel: '10秒', backoff: false });
-            this.reportSource('aircraft', 'ok');
-            this.scheduleAdsb(10000);
-            return;
-          } catch (e) {
-            // CORS / 429 / 通信エラー時は次候補または data.json フォールバックへ
-          }
+      // 2. 公開モード：APIキーなしブラウザ直結 (adsb.lol / adsb.fi) を3分間隔で試行
+      const ac = C.getApiCoords();
+      const directUrls = [
+        `https://api.adsb.lol/v2/lat/${ac.lat}/lon/${ac.lon}/dist/25`,
+        `https://opendata.adsb.fi/api/v2/lat/${ac.lat}/lon/${ac.lon}/dist/25`,
+      ];
+      for (const u of directUrls) {
+        try {
+          const res = await fetch(u, { cache: 'no-cache' });
+          if (res.status === 429 || !res.ok) throw new Error(`HTTP ${res.status}`);
+          const json = await res.json();
+          const rawList = Array.isArray(json.ac) ? json.ac : (Array.isArray(json.aircraft) ? json.aircraft : []);
+          const list = this.normalizeAdsbList(rawList, home);
+          this.lastValidAircraft = list;
+          this.adsbBackoff = false;
+          this.adsbUsingBackup = false;
+          this.emit('onAdsb', { aircraft: list, intervalLabel: '3分(1秒補間)', fetchedAt: new Date(), interpolating: true, backoff: false });
+          this.reportSource('aircraft', 'ok');
+          this.scheduleAdsb(normalMs);
+          return;
+        } catch (e) {
+          // 429 / CORS / 通信エラー時は次候補へ
         }
-        this.adsbUsingBackup = true;
       }
 
-      // 3. data.json 内 aircraft スナップショットへの自動フォールバック
-      if (this.backupAircraft && this.backupAircraft.status === 'ok') {
-        const list = this.normalizeAdsbList(this.backupAircraft.items || [], home);
-        this.adsbBackoff = false;
-        const prov = this.backupAircraft.provider || 'data.json';
-        this.emit('onAdsb', { aircraft: list, intervalLabel: `5分(${prov})`, backoff: false });
-        const dt = this.backupAircraft.updated_at ? new Date(this.backupAircraft.updated_at) : new Date();
-        this.reportSource('aircraft', 'ok', isFinite(dt.getTime()) ? dt : new Date());
-        this.scheduleAdsb(60000);
+      // 3. 429・通信エラー時は直近の有効機体リストまたは data.json バックアップを維持し、300秒バックオフ
+      this.adsbBackoff = true;
+      if (this.lastValidAircraft && this.lastValidAircraft.length > 0) {
+        this.emit('onAdsb', { aircraft: this.lastValidAircraft, intervalLabel: '5分待機(補間中)', interpolating: true, backoff: true });
+        this.reportSource('aircraft', 'ok');
+        this.scheduleAdsb(backoffMs);
         return;
       }
 
-      this.adsbBackoff = true;
-      this.emit('onAdsb', { aircraft: null, intervalLabel: '30秒(待機)', backoff: true });
+      if (this.backupAircraft && this.backupAircraft.status === 'ok') {
+        this.adsbUsingBackup = true;
+        const list = this.normalizeAdsbList(this.backupAircraft.items || [], home);
+        const prov = this.backupAircraft.provider || 'data.json';
+        const dt = this.backupAircraft.updated_at ? new Date(this.backupAircraft.updated_at) : new Date();
+        this.emit('onAdsb', { aircraft: list, intervalLabel: `5分(${prov})`, fetchedAt: isFinite(dt.getTime()) ? dt : new Date(), interpolating: true, backoff: true });
+        this.reportSource('aircraft', 'ok', isFinite(dt.getTime()) ? dt : new Date());
+        this.scheduleAdsb(backoffMs);
+        return;
+      }
+
+      this.emit('onAdsb', { aircraft: null, intervalLabel: '5分待機', interpolating: false, backoff: true });
       this.reportSource('aircraft', 'error');
-      this.scheduleAdsb(30000);
+      this.scheduleAdsb(backoffMs);
     }
 
     /* ---------- ⑥ GitHub Actions data.json 定期取得（3分間隔） ---------- */
@@ -924,13 +941,14 @@
         const type = cleanIdent(a.t || a.type);
         const callsign = normalizeCallsign(a.flight || a.callsign, a.r, type, hex);
         const track = isFinite(Number(a.track)) ? Number(a.track) : null;
+        const gs = isFinite(Number(a.gs)) ? Number(a.gs) : null;
         const heli = a.heli === true || isHelicopter(a);
         const dir = bearingText(brg);
         const hdgText = track != null ? `${bearingText(track)}向` : '';
         const route = heli
           ? `回転翼/ヘリ（${dir}${hdgText ? '・' + hdgText : ''}）`
           : `${dir} ${hdgText || '飛行中'}`.trim();
-        list.push({ hex, callsign, type, alt, dist, bearing: brg, track, lat: a.lat, lon: a.lon, route, heli });
+        list.push({ hex, callsign, type, alt, gs, dist, bearing: brg, track, lat: a.lat, lon: a.lon, route, heli });
       });
       list.sort((a, b) => a.dist - b.dist);
       return list;

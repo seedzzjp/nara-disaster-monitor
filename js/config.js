@@ -36,6 +36,8 @@
     radarFrames: 13,                // 過去60分（5分刻み）＋現在
     adsbRadiusKm: [10, 20, 30],
     adsbRadiusNm: 20,               // 半径20海里≒約37km
+    adsbIntervalSec: 180,           // 公開API（adsb.lol）デフォルト取得間隔（3分）
+    adsbBackoffSec: 300,            // 429・エラー時バックオフ（5分）
     adsbEndpoint: 'https://api.airplanes.live/v2/point/{lat}/{lon}/{radiusNm}',
     dataBasePath: './data/',        // フェーズ2：GitHub Actions が生成する JSON 置き場
   });

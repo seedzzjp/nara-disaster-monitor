@@ -478,7 +478,19 @@
 
         const existing = adsbMarkers.get(key);
         if (existing) {
-          existing.marker.setLatLng(pos);
+          // 新規レスポンス到着時は急激なワープを抑えつつ実測へ補正
+          const dLat = Math.abs(pos[0] - existing.lat);
+          const dLon = Math.abs(pos[1] - existing.lon);
+          if (dLat < 0.05 && dLon < 0.05) {
+            existing.lat = existing.lat * 0.35 + pos[0] * 0.65;
+            existing.lon = existing.lon * 0.35 + pos[1] * 0.65;
+          } else {
+            existing.lat = pos[0];
+            existing.lon = pos[1];
+          }
+          existing.gs = typeof a.gs === 'number' && isFinite(a.gs) ? a.gs : null;
+          existing.track = a.track != null && isFinite(a.track) ? a.track : null;
+          existing.marker.setLatLng([existing.lat, existing.lon]);
           const el = existing.marker.getElement();
           const planeEl = el && el.querySelector('.pin-plane');
           if (planeEl) {
@@ -504,7 +516,16 @@
               permanent: true, direction: dir, offset: [dir === 'left' ? -8 : 8, 0], className: 'pin-label',
             })
             .addTo(ag);
-          adsbMarkers.set(key, { marker: mk, callsign: a.callsign, heli: !!a.heli, dir });
+          adsbMarkers.set(key, {
+            marker: mk,
+            callsign: a.callsign,
+            heli: !!a.heli,
+            dir,
+            lat: pos[0],
+            lon: pos[1],
+            gs: typeof a.gs === 'number' && isFinite(a.gs) ? a.gs : null,
+            track: a.track != null && isFinite(a.track) ? a.track : null,
+          });
         }
       });
 
@@ -514,6 +535,21 @@
           adsbMarkers.delete(key);
         }
       });
+
+      if (!global.__adsbInterpTimer) {
+        global.__adsbInterpTimer = setInterval(() => {
+          if (document.hidden || adsbMarkers.size === 0) return;
+          adsbMarkers.forEach((entry) => {
+            if (entry.gs != null && entry.gs > 0 && entry.track != null) {
+              const distKm = (entry.gs * 1.852) / 3600;
+              const next = offsetLatLon(entry.lat, entry.lon, distKm, entry.track);
+              entry.lat = next[0];
+              entry.lon = next[1];
+              entry.marker.setLatLng(next);
+            }
+          });
+        }, 1000);
+      }
     },
   };
 

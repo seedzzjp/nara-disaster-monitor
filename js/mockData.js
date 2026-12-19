@@ -175,6 +175,11 @@
           { kind: '火災', time: hm(ago(now, 102)), area: '大和郡山市 小泉町', text: 'その他火災（枯草）', state: 'out' },
           { kind: '警戒', time: hm(ago(now, 165)), area: '天理市 川原城町', text: '警戒出動', state: 'done' },
         ],
+        history: [
+          { kind: '救急', date: `${now.getMonth() + 1}/${now.getDate()}`, time: hm(ago(now, 38)),  area: '橿原市 内膳町', text: '交通事故', state: 'done' },
+          { kind: '火災', date: `${now.getMonth() + 1}/${now.getDate()}`, time: hm(ago(now, 102)), area: '大和郡山市 小泉町', text: 'その他火災（枯草）', state: 'out' },
+          { kind: '警戒', date: `${now.getMonth() + 1}/${now.getDate()}`, time: hm(ago(now, 165)), area: '天理市 川原城町', text: '警戒出動', state: 'done' },
+        ],
       },
       news: [
         { time: hm(ago(now, 12)), title: '【ダミー】近畿地方 あすは冬型の気圧配置 山沿いで雪の所も' },

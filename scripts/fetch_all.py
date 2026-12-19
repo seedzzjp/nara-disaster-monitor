@@ -330,8 +330,47 @@ def fetch_rivers(session: requests.Session, prev: dict[str, Any]) -> dict[str, A
 # =====================================================================
 def fetch_fire(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any]:
     ts = iso_jst()
+    today_md = datetime.now(JST).strftime("%m/%d")
     last_ok = prev_last_success(prev, "fire")
     official_url = "https://www.naraksk119.jp/"
+    prev_fire = prev.get("fire") if isinstance(prev, dict) else {}
+    prev_hist = []
+    if isinstance(prev_fire, dict):
+        for x in (prev_fire.get("history") or []) + (prev_fire.get("items") or []):
+            if isinstance(x, dict) and x.get("type"):
+                prev_hist.append(x)
+
+    def _merge_history(current_items: list[dict[str, Any]], old_hist: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        merged: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+        for x in old_hist:
+            key = (str(x.get("type", "")), str(x.get("time", "")), str(x.get("location", "")), str(x.get("detail", "")))
+            merged[key] = {
+                "type": x.get("type", "その他"),
+                "date": x.get("date") or today_md,
+                "time": x.get("time", "--:--"),
+                "location": x.get("location", ""),
+                "detail": x.get("detail", ""),
+                "status": x.get("status", "完了"),
+                "is_local": bool(x.get("is_local")),
+                "recorded_at": x.get("recorded_at") or ts,
+            }
+        for x in current_items:
+            key = (str(x.get("type", "")), str(x.get("time", "")), str(x.get("location", "")), str(x.get("detail", "")))
+            prev_rec = merged.get(key, {}).get("recorded_at")
+            merged[key] = {
+                "type": x.get("type", "その他"),
+                "date": x.get("date") or today_md,
+                "time": x.get("time", "--:--"),
+                "location": x.get("location", ""),
+                "detail": x.get("detail", ""),
+                "status": x.get("status", "出動中"),
+                "is_local": bool(x.get("is_local")),
+                "recorded_at": prev_rec or ts,
+            }
+        hist_list = list(merged.values())
+        hist_list.sort(key=lambda r: (str(r.get("recorded_at", "")), str(r.get("date", "")), str(r.get("time", ""))), reverse=True)
+        return hist_list[:20]
+
     try:
         res = session.get(official_url, timeout=TIMEOUT)
         res.raise_for_status()
@@ -356,16 +395,19 @@ def fetch_fire(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any
             detail = (parts[1] if len(parts) > 1 else body)[:40] or f"{kind}事案"
             items.append({
                 "type": kind,
+                "date": today_md,
                 "time": tm,
                 "location": location,
                 "detail": detail,
                 "status": st,
                 "is_local": is_local,
+                "recorded_at": ts,
             })
             if len(items) >= 6:
                 break
 
         active_count = sum(1 for x in items if x["status"] == "出動中")
+        history = _merge_history(items, prev_hist)
         return {
             "updated_at": ts,
             "last_success_at": ts,
@@ -373,6 +415,7 @@ def fetch_fire(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any
             "official_url": official_url,
             "active_count": active_count,
             "items": items[:6],
+            "history": history,
         }
     except Exception as exc:
         return {
@@ -383,6 +426,7 @@ def fetch_fire(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any
             "official_url": official_url,
             "active_count": 0,
             "items": [],
+            "history": _merge_history([], prev_hist),
         }
 
 
