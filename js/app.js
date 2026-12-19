@@ -26,6 +26,8 @@
     countdown: C.APP.refreshIntervalSec,
     battery: null,           // { charging, level } | null（非対応）
     alertIdx: 0,
+    outageIdx: 0,
+    outageTimer: null,
     mapsReady: false,
     kmoniMode: 'p2p',
     kmoniImageUrl: null,
@@ -131,7 +133,7 @@
     if (d.fire && d.fire.outage && d.fire.outage.state === 'outage') {
       alerts.push({
         level: 'warning',
-        text: `【停電情報】${C.APP.areaName}：${d.fire.outage.text}`,
+        text: `【停電情報】${d.fire.outage.area || '奈良県内'}：${d.fire.outage.text}`,
         link: 'kanden',
       });
     }
@@ -403,12 +405,54 @@
   }
 
   /* ---------------- 中央列：消防・停電／ニュース ---------------- */
+  function renderOutageText() {
+    const o = $('outageSummary');
+    const out = state.data && state.data.fire && state.data.fire.outage;
+    if (!o || !out) return;
+    const regions = Array.isArray(out.regions) ? out.regions : [];
+    o.classList.toggle('outage-alert', out.state !== 'none');
+
+    if (out.state === 'none') {
+      o.innerHTML = '⚡ 関西電力（奈良県内）：<span class="st-ok">停電なし</span>';
+      return;
+    }
+    if (out.state === 'error') {
+      o.innerHTML = `⚡ 関西電力（奈良県内）：<span class="st-warn">${esc(out.text || '取得エラー（公式で確認）')}</span>`;
+      return;
+    }
+    if (regions.length >= 2) {
+      const idx = state.outageIdx % regions.length;
+      const r = regions[idx];
+      const totalStr = out.count ? `計${Number(out.count).toLocaleString()}軒` : '';
+      const cntStr = r.count ? `約${Number(r.count).toLocaleString()}軒` : '';
+      o.innerHTML = `⚡ 関西電力（${idx + 1}/${regions.length}地域 ${totalStr}）：${esc(r.municipality)} ${esc(r.area_detail || '')} ${cntStr}（${esc(r.status_text || '停電中')}）`;
+      return;
+    }
+    if (regions.length === 1) {
+      const r = regions[0];
+      const cntStr = r.count ? `約${Number(r.count).toLocaleString()}軒` : '';
+      o.innerHTML = `⚡ 関西電力（${esc(r.municipality)} ${esc(r.area_detail || '')}）：${cntStr} ${esc(r.status_text || '停電中')}`;
+      return;
+    }
+    o.innerHTML = `⚡ 関西電力（${esc(out.area || '奈良県内')}）：${esc(out.text)}`;
+  }
+
   function renderFire() {
     const f = state.data.fire;
     $('fireCount').textContent = f.activeCount;
-    const o = $('outageSummary');
-    o.innerHTML = `⚡ 関西電力送配電（${esc(C.APP.areaName)}）：${f.outage.state === 'none' ? '<span class="st-ok">停電なし</span>' : esc(f.outage.text)}`;
-    o.classList.toggle('outage-alert', f.outage.state !== 'none');
+    if (state.outageTimer) {
+      clearInterval(state.outageTimer);
+      state.outageTimer = null;
+    }
+    state.outageIdx = 0;
+    renderOutageText();
+    const regions = (f.outage && Array.isArray(f.outage.regions)) ? f.outage.regions : [];
+    if (f.outage && f.outage.state === 'outage' && regions.length >= 2) {
+      state.outageTimer = setInterval(() => {
+        state.outageIdx++;
+        renderOutageText();
+      }, 5000);
+    }
     const stLabel = { active: '出動中', done: '完了', out: '鎮火' };
     $('fireList').innerHTML = f.incidents.slice(0, 4).map((x) => {
       const kind = ['救急', '救助', '火災', '警戒'].includes(x.kind) ? x.kind : 'その他';
@@ -594,15 +638,17 @@
       };
     }
 
-    // 3. 停電情報（関西電力送配電）
+    // 3. 停電情報（関西電力送配電：奈良県内全域）
     if (json.power) {
       const p = json.power;
       const isErr = p.status === 'error';
+      const regions = Array.isArray(p.regions) ? p.regions : [];
+      const total = Number(p.total_outage_count ?? p.outage_count ?? 0);
       state.data.fire.outage = isErr
-        ? { count: 0, state: 'error', text: p.detail || '取得エラー（公式で確認）' }
+        ? { area: p.area || '奈良県内', count: 0, state: 'error', text: p.detail || '取得エラー（公式で確認）', regions: [] }
         : p.status === 'outage'
-          ? { count: Number(p.outage_count || 1), state: 'outage', text: p.detail || `約${p.outage_count}軒 停電中` }
-          : { count: 0, state: 'none', text: p.detail || '停電なし' };
+          ? { area: p.area || '奈良県内', count: total, state: 'outage', text: p.detail || `計${total}軒 停電中`, regions }
+          : { area: p.area || '奈良県内', count: 0, state: 'none', text: p.detail || '停電なし', regions: [] };
       const pTs = isoToHms(isErr ? p.last_success_at : p.updated_at);
       state.data.sources.outage = {
         status: isErr ? 'error' : (p.status === 'outage' || stale ? 'alert' : 'ok'),

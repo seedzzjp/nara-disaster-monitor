@@ -3,16 +3,13 @@
 防災・気象・奈良交通モニター — 定期データ取得スクリプト (GitHub Actions / ローカル両対応)
 
 取得対象 (7カテゴリ):
-  1. rivers       : 奈良県河川情報システム (寺川・秦庄 / 飛鳥川・今井 / 曽我川・曽我 / 大和川・藤井)
+  1. rivers       : 国土交通省「川の防災情報」テレメータ水位JSON (時刻遡りフォールバック＋前回値維持)
   2. fire         : 奈良県広域消防組合
-  3. power        : 関西電力送配電 (田原本町)
+  3. power        : 関西電力送配電 (奈良県内全域・複数地域対応)
   4. traffic      : 近鉄 (4路線) / JR西日本 (2路線) / Yahoo!道路交通情報・JARTIC (京奈和道・西名阪道)
   5. news         : NHKニュース公式RSS (www.nhk.or.jp) -> 遅延・停止時は Yahoo!ニュースRSS フォールバック
   6. jma_warnings : 気象庁 防災情報JSON (奈良県 290000 -> 田原本町 2936300)
   7. aircraft     : 奈良上空 ADS-B スナップショット (api.adsb.lol -> opendata.adsb.fi -> OpenSky)
-
-プライバシー方針:
-  - 広域代表値 (34.55, 135.79) 以外の個人座標・住所・秘密情報は一切出力しない
 """
 
 from __future__ import annotations
@@ -22,15 +19,14 @@ import email.utils
 import json
 import os
 import re
-import ssl
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import requests
 from bs4 import BeautifulSoup
-from requests.adapters import HTTPAdapter
 
 JST = timezone(timedelta(hours=9))
 TIMEOUT = 12
@@ -44,58 +40,58 @@ HEADERS = {
 REP_LAT = 34.55
 REP_LON = 135.79
 
-
-class LegacyTLSAdapter(HTTPAdapter):
-    """奈良県河川情報システム等の旧TLS暗号スイート対応アダプタ"""
-
-    def init_poolmanager(self, *args: Any, **kwargs: Any) -> Any:
-        ctx = ssl.create_default_context()
-        ctx.set_ciphers("DEFAULT:@SECLEVEL=1")
-        kwargs["ssl_context"] = ctx
-        return super().init_poolmanager(*args, **kwargs)
-
-
-# 対象4河川の公式テレメータ観測所マスタ（奈良県河川情報システム実測局）
+# 対象4河川の公式テレメータ観測所マスタ（国土交通省「川の防災情報」実測局）
 RIVER_STATIONS = [
     {
         "river_id": "teragawa",
         "river_name": "寺川",
         "station_name": "秦庄",
-        "lat": 34.5570,
-        "lon": 135.7960,
-        "thresholds": {"standby": 2.50, "caution": 3.00, "evacuation": 3.50, "danger": 4.00},
-        "nara_log_id": 66,
+        "obs_fcd": "0742500400115",
+        "lat": 34.5450,
+        "lon": 135.7956,
+        "thresholds": {"standby": 1.40, "caution": 2.80, "evacuation": 2.80, "danger": 3.30},
+        "official_url": "https://www.river.go.jp/kawabou/ip/tm/obs/",
     },
     {
         "river_id": "asukagawa",
         "river_name": "飛鳥川",
         "station_name": "今井",
-        "lat": 34.5090,
-        "lon": 135.7870,
-        "thresholds": {"standby": 1.50, "caution": 1.90, "evacuation": 2.40, "danger": 2.70},
-        "nara_log_id": 65,
+        "obs_fcd": "0742500400114",
+        "lat": 34.5064,
+        "lon": 135.7928,
+        "thresholds": {"standby": 1.60, "caution": 2.70, "evacuation": 2.70, "danger": 2.80},
+        "official_url": "https://www.river.go.jp/kawabou/ip/tm/obs/",
     },
     {
         "river_id": "sogagawa",
         "river_name": "曽我川",
         "station_name": "曽我",
-        "lat": 34.5130,
-        "lon": 135.7580,
-        "thresholds": {"standby": 2.10, "caution": 2.60, "evacuation": 3.20, "danger": 3.60},
-        "nara_log_id": 62,
+        "obs_fcd": "0742500400111",
+        "lat": 34.5111,
+        "lon": 135.7739,
+        "thresholds": {"standby": 1.30, "caution": 2.60, "evacuation": 2.90, "danger": 3.60},
+        "official_url": "https://www.river.go.jp/kawabou/ip/tm/obs/",
     },
     {
         "river_id": "yamatogawa",
         "river_name": "大和川",
         "station_name": "藤井",
-        "lat": 34.5980,
-        "lon": 135.7060,
-        "thresholds": {"standby": 2.80, "caution": 3.50, "evacuation": 4.60, "danger": 5.20},
-        "nara_log_id": 174,
+        "obs_fcd": "2206900400006",
+        "lat": 34.5860,
+        "lon": 135.6845,
+        "thresholds": {"standby": 4.00, "caution": 5.00, "evacuation": 6.00, "danger": 6.50},
+        "official_url": "https://www.river.go.jp/kawabou/ip/tm/obs/",
     },
 ]
 
-# 気象庁 警報・注意報コードマッピング
+NARA_MUNICIPALITIES = (
+    "奈良市", "大和高田市", "大和郡山市", "天理市", "橿原市", "桜井市", "五條市", "御所市",
+    "生駒市", "香芝市", "葛城市", "宇陀市", "山添村", "平群町", "三郷町", "斑鳩町",
+    "安堵町", "川西町", "三宅町", "田原本町", "曽爾村", "御杖村", "高取町", "明日香村",
+    "上牧町", "王寺町", "広陵町", "河合町", "吉野町", "大淀町", "下市町", "黒滝村",
+    "天川村", "野迫川村", "十津川村", "下北山村", "上北山村", "川上村", "東吉野村",
+)
+
 JMA_WARN_CODES = {
     "02": ("暴風雪警報", "warning"),
     "03": ("大雨警報", "warning"),
@@ -131,7 +127,7 @@ JMA_WARN_CODES = {
 
 ALERT_NEWS_KEYWORDS = (
     "緊急地震速報", "特別警報", "津波", "氾濫", "避難", "震度", "地震", "大雨",
-    "警報", "台風", "線状降水帯", "停電", "運転見合わせ", "通行止", "奈良", "田原本", "近畿",
+    "警報", "台風", "線状降水帯", "停電", "運転見合わせ", "通行止", "奈良", "田原本",
 )
 
 HELI_TYPES = {
@@ -192,21 +188,71 @@ def calc_trend(history: list[dict[str, Any]]) -> str:
 
 
 # =====================================================================
-# 1. 河川水位 (奈良県河川情報システム 公式テレメータ水位ログ)
+# 1. 河川水位 (国交省 川の防災情報 JSON + 時刻遡り + 前回正常値引き継ぎ)
 # =====================================================================
-def fetch_rivers(prev: dict[str, Any]) -> dict[str, Any]:
+def get_river_base_time(session: requests.Session) -> datetime:
+    try:
+        r = session.get("https://www.river.go.jp/kawabou/file/system/tmCrntTime.json", timeout=TIMEOUT)
+        if r.ok:
+            crnt = r.json().get("crntObsTime", "")
+            return datetime.strptime(crnt, "%Y/%m/%d %H:%M").replace(tzinfo=JST)
+    except Exception:
+        pass
+    dt = now_jst()
+    return dt.replace(minute=(dt.minute // 10) * 10, second=0, microsecond=0)
+
+
+def parse_river_tmlist(data: dict[str, Any]) -> tuple[float, list[dict[str, Any]]]:
+    min10 = [x for x in (data.get("min10Values") or []) if x.get("stg") is not None]
+    hr = [x for x in (data.get("hrValues") or []) if x.get("stg") is not None]
+
+    # 時系列（古い順）の12時間履歴を構築
+    src = hr if hr else min10
+    parsed: list[dict[str, Any]] = []
+    for row in reversed(src[:12] if hr else src[:72:6]):
+        m = re.search(r"(\d{2}:\d{2})", str(row.get("obsTime", "")))
+        parsed.append({"time": m.group(1) if m else "--:--", "value": round(float(row["stg"]), 2)})
+
+    if min10:
+        latest_val = round(float(min10[0]["stg"]), 2)
+        m = re.search(r"(\d{2}:\d{2})", str(min10[0].get("obsTime", "")))
+        latest_tm = m.group(1) if m else "--:--"
+        if not parsed or parsed[-1]["time"] != latest_tm:
+            parsed.append({"time": latest_tm, "value": latest_val})
+        else:
+            parsed[-1]["value"] = latest_val
+    elif parsed:
+        latest_val = parsed[-1]["value"]
+    else:
+        raise RuntimeError("no valid stage observations")
+
+    return latest_val, parsed[-13:]
+
+
+def fetch_rivers(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any]:
     ts = iso_jst()
+    now_dt = now_jst()
     last_ok = prev_last_success(prev, "rivers")
-    nara_session = requests.Session()
-    nara_session.mount("https://", LegacyTLSAdapter())
-    nara_session.headers.update(HEADERS)
+    base_dt = get_river_base_time(session)
+
+    prev_stations = {}
+    prev_rivers = prev.get("rivers") if isinstance(prev.get("rivers"), dict) else {}
+    prev_fresh = False
+    if prev_rivers.get("updated_at"):
+        try:
+            prev_dt = datetime.fromisoformat(prev_rivers["updated_at"])
+            prev_fresh = (now_dt - prev_dt) <= timedelta(minutes=60)
+        except Exception:
+            prev_fresh = False
+    for ps in prev_rivers.get("stations") or []:
+        if isinstance(ps, dict) and ps.get("river_id"):
+            prev_stations[ps["river_id"]] = ps
 
     stations_out: list[dict[str, Any]] = []
     ok_count = 0
     errors: list[str] = []
 
     for st in RIVER_STATIONS:
-        log_url = f"https://www.kasen.pref.nara.jp/sppub/status/river_log_1_{st['nara_log_id']}.html"
         base = {
             "river_id": st["river_id"],
             "river_name": st["river_name"],
@@ -214,54 +260,64 @@ def fetch_rivers(prev: dict[str, Any]) -> dict[str, Any]:
             "lat": st["lat"],
             "lon": st["lon"],
             "thresholds": st["thresholds"],
-            "official_url": log_url,
+            "official_url": st["official_url"],
         }
-        try:
-            res = nara_session.get(log_url, timeout=TIMEOUT)
-            res.raise_for_status()
-            res.encoding = res.apparent_encoding or "utf-8"
-            soup = make_soup(res.text)
+        fetched = False
+        last_exc: Exception | None = None
 
-            # テーブルから「MM/DD HH:MM」と水位値(m)を抽出（ページは新しい順なので反転して時系列順へ）
-            rows_parsed: list[dict[str, Any]] = []
-            for tr in soup.find_all("tr"):
-                cells = [c.get_text(" ", strip=True) for c in tr.find_all(["th", "td"])]
-                if len(cells) != 2:
-                    continue
-                tm_m = re.search(r"(\d{2}:\d{2})", cells[0])
-                val_m = re.search(r"(-?\d+(?:\.\d+)?)", cells[1])
-                if tm_m and val_m:
-                    rows_parsed.append({"time": tm_m.group(1), "value": round(float(val_m.group(1)), 2)})
+        # 最新時刻が未公開(404)の場合、0→10→20→30分前へ自動で遡る
+        for delta_min in (0, 10, 20, 30):
+            cand_dt = base_dt - timedelta(minutes=delta_min)
+            dp = cand_dt.strftime("%Y%m%d/%H%M/")
+            url = f"https://www.river.go.jp/kawabou/file/files/tmlist/stg/{dp}{st['obs_fcd']}.json"
+            for attempt in range(2):
+                try:
+                    res = session.get(url, timeout=TIMEOUT)
+                    if res.status_code == 404:
+                        last_exc = RuntimeError("HTTP 404")
+                        break  # 次の時刻候補へ
+                    res.raise_for_status()
+                    current_m, history = parse_river_tmlist(res.json())
+                    stations_out.append({
+                        **base,
+                        "current_m": current_m,
+                        "trend": calc_trend(history),
+                        "level": river_level(st["thresholds"], current_m),
+                        "history": history,
+                    })
+                    ok_count += 1
+                    fetched = True
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    if attempt == 0:
+                        time.sleep(0.4)
+            if fetched:
+                break
 
-            if not rows_parsed:
-                raise RuntimeError("no valid water level rows")
-
-            history = list(reversed(rows_parsed[:12]))
-            current_m = history[-1]["value"]
-            stations_out.append({
-                **base,
-                "current_m": current_m,
-                "trend": calc_trend(history),
-                "level": river_level(st["thresholds"], current_m),
-                "history": history,
-            })
-            ok_count += 1
-        except Exception as exc:
-            errors.append(f"{st['river_name']}({st['station_name']}): {exc}")
-            stations_out.append({
-                **base,
-                "current_m": None,
-                "trend": "flat",
-                "level": "error",
-                "history": [],
-            })
+        if not fetched:
+            # 60分以内の前回正常値があれば一時エラー耐性として引き継ぐ
+            ps = prev_stations.get(st["river_id"])
+            if prev_fresh and ps and ps.get("level") != "error" and ps.get("history"):
+                stations_out.append(ps)
+                ok_count += 1
+                errors.append(f"{st['river_name']}({st['station_name']}): 前回値維持 ({last_exc})")
+            else:
+                errors.append(f"{st['river_name']}({st['station_name']}): {last_exc}")
+                stations_out.append({
+                    **base,
+                    "current_m": None,
+                    "trend": "flat",
+                    "level": "error",
+                    "history": [],
+                })
 
     status = "ok" if ok_count == len(RIVER_STATIONS) else ("partial" if ok_count > 0 else "error")
     out: dict[str, Any] = {
         "updated_at": ts,
         "last_success_at": ts if ok_count > 0 else last_ok,
         "status": status,
-        "official_url": "https://www.kasen.pref.nara.jp/sppub/status/river_area.html",
+        "official_url": "https://www.river.go.jp/kawabou/ip/tm/obs/",
         "stations": stations_out,
     }
     if errors:
@@ -331,30 +387,90 @@ def fetch_fire(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any
 
 
 # =====================================================================
-# 3. 関西電力送配電 (田原本町の停電情報)
+# 3. 関西電力送配電 (奈良県内全域・複数地域対応)
 # =====================================================================
+def parse_nara_power_regions(soup: BeautifulSoup) -> list[dict[str, Any]]:
+    regions: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    # テーブル行またはテキストから奈良県内市町村の停電情報を抽出
+    for tr in soup.find_all("tr"):
+        row_txt = tr.get_text(" ", strip=True)
+        muni = next((m for m in NARA_MUNICIPALITIES if m in row_txt), None)
+        if not muni:
+            continue
+        tds = [td.get_text(" ", strip=True) for td in tr.find_all(["th", "td"])]
+        cnt_m = re.search(r"([0-9,]+)\s*軒", row_txt)
+        cnt = int(cnt_m.group(1).replace(",", "")) if cnt_m else 0
+        area_detail = ""
+        status_text = "停電発生中"
+        for cell in tds:
+            if any(k in cell for k in ("復旧", "調査", "確認", "作業")):
+                status_text = cell[:24]
+            elif muni not in cell and "軒" not in cell and not area_detail and len(cell) <= 24:
+                area_detail = cell
+        key = (muni, area_detail)
+        if key not in seen:
+            seen.add(key)
+            regions.append({
+                "municipality": muni,
+                "area_detail": area_detail or "一部地域",
+                "count": cnt,
+                "status_text": status_text,
+            })
+
+    if not regions:
+        full_txt = soup.get_text(" ", strip=True)
+        if "奈良県" in full_txt:
+            for muni in NARA_MUNICIPALITIES:
+                for mm in re.finditer(re.escape(muni) + r"[^。]{0,60}", full_txt):
+                    seg = mm.group(0)
+                    cnt_m = re.search(r"([0-9,]+)\s*軒", seg)
+                    if cnt_m:
+                        regions.append({
+                            "municipality": muni,
+                            "area_detail": "一部地域",
+                            "count": int(cnt_m.group(1).replace(",", "")),
+                            "status_text": "復旧作業中" if "復旧" in seg else "停電発生中",
+                        })
+                        break
+    return regions
+
+
 def fetch_power(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any]:
     ts = iso_jst()
     last_ok = prev_last_success(prev, "power")
-    official_url = "https://teideninfo.kansai-td.co.jp/"
+    official_url = "https://www.kansai-td.co.jp/teiden-info/index.php"
     try:
-        res = session.get("https://www.kansai-td.co.jp/teiden-info/index.php", timeout=TIMEOUT)
-        if res.status_code != 200:
-            res = session.get(official_url, timeout=TIMEOUT)
-        res.raise_for_status()
-        res.encoding = res.apparent_encoding or "utf-8"
-        text = make_soup(res.text).get_text(" ", strip=True)
+        res = session.get(official_url, timeout=TIMEOUT)
+        res.encoding = "utf-8"
+        soup = make_soup(res.text)
+        text = soup.get_text(" ", strip=True)
 
-        if "田原本" in text:
-            m = re.search(r"田原本[^0-9]{0,20}(約?\s*[0-9,]+)\s*軒", text)
-            cnt = int(re.sub(r"[^0-9]", "", m.group(1))) if m else 1
+        if res.status_code == 503 or "システムメンテナンス" in text or "更新を一時的に停止" in text:
+            return {
+                "updated_at": ts,
+                "last_success_at": last_ok,
+                "status": "error",
+                "area": "奈良県内",
+                "total_outage_count": 0,
+                "regions": [],
+                "detail": "公式Web停止中（アプリで確認）",
+                "error_message": "関西電力送配電Web停電情報が一時停止中（503メンテナンス）",
+                "official_url": official_url,
+            }
+
+        res.raise_for_status()
+        regions = parse_nara_power_regions(soup)
+        if regions:
+            total = sum(int(r.get("count") or 0) for r in regions)
             return {
                 "updated_at": ts,
                 "last_success_at": ts,
                 "status": "outage",
-                "area": "田原本町",
-                "outage_count": cnt,
-                "detail": f"約{cnt:,}軒 停電発生中（公式で詳細確認）",
+                "area": "奈良県内",
+                "total_outage_count": total,
+                "regions": regions,
+                "detail": f"奈良県内 {len(regions)}地域 計{total:,}軒 停電中",
                 "official_url": official_url,
             }
 
@@ -363,8 +479,9 @@ def fetch_power(session: requests.Session, prev: dict[str, Any]) -> dict[str, An
                 "updated_at": ts,
                 "last_success_at": ts,
                 "status": "normal",
-                "area": "田原本町",
-                "outage_count": 0,
+                "area": "奈良県内",
+                "total_outage_count": 0,
+                "regions": [],
                 "detail": "停電なし",
                 "official_url": official_url,
             }
@@ -375,10 +492,11 @@ def fetch_power(session: requests.Session, prev: dict[str, Any]) -> dict[str, An
             "updated_at": ts,
             "last_success_at": last_ok,
             "status": "error",
-            "error_message": str(exc),
-            "area": "田原本町",
-            "outage_count": 0,
+            "area": "奈良県内",
+            "total_outage_count": 0,
+            "regions": [],
             "detail": "取得エラー（公式で確認）",
+            "error_message": str(exc),
             "official_url": official_url,
         }
 
@@ -399,9 +517,7 @@ def classify_rail_text(line_name: str, full_text: str) -> tuple[str, str]:
 
 
 def parse_yahoo_road(html: str) -> tuple[str, str]:
-    """Yahoo!道路交通情報（JARTICデータ）の規制テーブルを解析"""
     soup = make_soup(html)
-    # つぶやき・接続道路より前のメイン規制テーブルのみ抽出
     rows: list[tuple[str, str, str]] = []
     for tbl in soup.find_all("table"):
         headers = [th.get_text(strip=True) for th in tbl.find_all("th")]
@@ -410,27 +526,21 @@ def parse_yahoo_road(html: str) -> tuple[str, str]:
         for tr in tbl.find_all("tr"):
             tds = [td.get_text(" ", strip=True) for td in tr.find_all("td")]
             if len(tds) >= 3:
-                sec = " ".join(tds[:-2])
-                reg = tds[-2]
-                cause = tds[-1]
-                rows.append((sec, reg, cause))
+                rows.append((" ".join(tds[:-2]), tds[-2], tds[-1]))
             elif len(tds) == 2:
                 rows.append((tds[0], tds[1], ""))
 
     if not rows:
         return "normal", "規制なし（順調）"
 
-    # 通行止め判定
     for sec, reg, cause in rows:
         if "通行止" in reg or "通行止" in cause:
             return "suspended", f"通行止：{sec}（{cause or reg}）"[:48]
 
-    # 渋滞・事故・車線規制・チェーン規制
     for sec, reg, cause in rows:
         if any(k in reg for k in ("渋滞", "車線規制", "チェーン規制", "入口閉鎖", "出口閉鎖")) or "事故" in cause:
             return "delay", f"{reg}：{sec}"[:48]
 
-    # 路肩規制・その他工事規制のみの場合は順調＋注記
     active_minor = [(sec, reg) for sec, reg, _ in rows if reg and reg != "規制なし"]
     if active_minor:
         return "normal", f"順調（一部 {active_minor[0][1]}）"
@@ -443,7 +553,6 @@ def fetch_traffic(session: requests.Session, prev: dict[str, Any]) -> dict[str, 
     items: list[dict[str, Any]] = []
     errors: list[str] = []
 
-    # --- 近鉄 (4路線) ---
     kintetsu_url = "https://www.kintetsu.jp/unkou/unkou.html"
     kintetsu_lines = [
         ("kintetsu_kashihara", "近鉄橿原線", "橿原線"),
@@ -470,7 +579,6 @@ def fetch_traffic(session: requests.Session, prev: dict[str, Any]) -> dict[str, 
                 "status": "error", "summary": "取得エラー（公式で確認）", "official_url": kintetsu_url,
             })
 
-    # --- JR西日本 (2路線) ---
     jr_url = "https://trafficinfo.westjr.co.jp/kinki.html"
     jr_lines = [
         ("jr_yamatoji", "JR大和路線", "大和路線"),
@@ -495,7 +603,6 @@ def fetch_traffic(session: requests.Session, prev: dict[str, Any]) -> dict[str, 
                 "status": "error", "summary": "取得エラー（公式で確認）", "official_url": jr_url,
             })
 
-    # --- 道路 (2路線: Yahoo!道路交通情報 / JARTIC) ---
     road_specs = [
         ("road_keinawa", "京奈和道", "https://roadway.yahoo.co.jp/traffic/area/7/road/3150040/list"),
         ("road_nishimeihan", "西名阪道", "https://roadway.yahoo.co.jp/traffic/area/7/road/1053012/list"),
@@ -531,12 +638,12 @@ def fetch_traffic(session: requests.Session, prev: dict[str, Any]) -> dict[str, 
 
 
 # =====================================================================
-# 5. 最新ニュース (NHK現行RSS -> 48時間以上古い/失敗時は Yahoo!ニュースRSS)
+# 5. 最新ニュース (公開日時の降順・速報優先は2時間以内のみ)
 # =====================================================================
 def parse_rss_feeds(session: requests.Session, feed_urls: list[str], now_dt: datetime) -> list[tuple[int, float, dict[str, Any]]]:
     seen_titles: set[str] = set()
     parsed: list[tuple[int, float, dict[str, Any]]] = []
-    cutoff_24h = now_dt - timedelta(hours=24)
+    cutoff_2h = now_dt - timedelta(hours=2)
 
     for feed_url in feed_urls:
         res = session.get(feed_url, timeout=TIMEOUT)
@@ -556,14 +663,16 @@ def parse_rss_feeds(session: requests.Session, feed_urls: list[str], now_dt: dat
                 except Exception:
                     dt = None
             epoch = dt.timestamp() if dt else 0.0
-            hm_str = dt.strftime("%H:%M") if dt else "--:--"
+            if dt:
+                time_str = dt.strftime("%H:%M") if dt.date() == now_dt.date() else dt.strftime("%m/%d %H:%M")
+            else:
+                time_str = "--:--"
             pub_iso = iso_jst(dt) if dt else None
-            # 24時間以内の記事のみ防災・気象・奈良関連の優先対象とする
-            is_within_24h = dt is not None and dt >= cutoff_24h
-            is_alert = is_within_24h and any(kw in title for kw in ALERT_NEWS_KEYWORDS)
+            is_within_2h = dt is not None and dt >= cutoff_2h
+            is_alert = is_within_2h and any(kw in title for kw in ALERT_NEWS_KEYWORDS)
             priority = 1 if is_alert else 0
             parsed.append((priority, epoch, {
-                "time": hm_str,
+                "time": time_str,
                 "published_at": pub_iso,
                 "title": title,
                 "url": link,
@@ -591,8 +700,7 @@ def fetch_news(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any
                 raise RuntimeError("empty RSS")
             newest_epoch = max(x[1] for x in parsed)
             if newest_epoch < cutoff_48h:
-                raise RuntimeError(f"stale feed (>48h old)")
-            # 公開日時降順（24時間以内の防災・奈良関連のみ優先）
+                raise RuntimeError("stale feed (>48h old)")
             parsed.sort(key=lambda x: (x[0], x[1]), reverse=True)
             top3 = [x[2] for x in parsed[:3]]
             return {
@@ -665,8 +773,35 @@ def fetch_jma_warnings(session: requests.Session, prev: dict[str, Any]) -> dict[
 
 
 # =====================================================================
-# 7. 奈良上空 ADS-B スナップショット (api.adsb.lol -> opendata.adsb.fi -> OpenSky)
+# 7. 奈良上空 ADS-B スナップショット (便名文字化け正規化付き)
 # =====================================================================
+def clean_ident(val: Any) -> str:
+    s = str(val or "").strip()
+    if not s:
+        return ""
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in s):
+        return ""
+    if "@@@" in s or re.fullmatch(r"[\s@?_*.\-]+", s):
+        return ""
+    # 英数字が1文字も含まれない記号列は無効
+    if not re.search(r"[A-Za-z0-9]", s):
+        return ""
+    return s
+
+
+def normalize_callsign(flight: Any, reg: Any, ac_type: Any, hex_id: str) -> str:
+    f = clean_ident(flight)
+    if f:
+        return f
+    r = clean_ident(reg)
+    if r:
+        return r
+    t = clean_ident(ac_type)
+    if t:
+        return f"{t} (便名不明)"
+    return hex_id.upper()
+
+
 def is_heli_record(raw: dict[str, Any]) -> bool:
     cat = str(raw.get("category") or "").upper()
     if cat == "A7":
@@ -731,12 +866,13 @@ def fetch_aircraft(session: requests.Session, prev: dict[str, Any]) -> dict[str,
                         alt = max(0, int(round(float(alt_raw))))
                     except ValueError:
                         alt = 0
-                callsign = str(a.get("flight") or a.get("r") or hex_id.upper()).strip() or hex_id.upper()
+                ac_type = clean_ident(a.get("t"))
+                callsign = normalize_callsign(a.get("flight"), a.get("r"), ac_type, hex_id)
                 track = a.get("track")
                 items.append({
                     "hex": hex_id,
                     "callsign": callsign,
-                    "type": str(a.get("t") or "").strip(),
+                    "type": ac_type,
                     "alt": alt,
                     "lat": round(float(lat), 5),
                     "lon": round(float(lon), 5),
@@ -788,7 +924,7 @@ def main() -> int:
     result = {
         "schema_version": 1,
         "generated_at": iso_jst(),
-        "rivers": fetch_rivers(prev),
+        "rivers": fetch_rivers(session, prev),
         "fire": fetch_fire(session, prev),
         "power": fetch_power(session, prev),
         "traffic": fetch_traffic(session, prev),

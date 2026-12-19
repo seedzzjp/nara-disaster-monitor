@@ -897,6 +897,20 @@
     }
 
     normalizeAdsbList(rawList, home) {
+      const cleanIdent = (v) => {
+        const s = String(v || '').trim();
+        if (!s || /[\x00-\x1f\x7f]/.test(s)) return '';
+        if (s.includes('@@@') || /^[ @?*._\-]+$/.test(s)) return '';
+        if (!/[A-Za-z0-9]/.test(s)) return '';
+        return s;
+      };
+      const normalizeCallsign = (flight, reg, acType, hex) => {
+        return cleanIdent(flight)
+          || cleanIdent(reg)
+          || (cleanIdent(acType) ? `${cleanIdent(acType)} (便名不明)` : '')
+          || hex.toUpperCase();
+      };
+
       const list = [];
       rawList.forEach((a) => {
         if (typeof a.lat !== 'number' || typeof a.lon !== 'number') return;
@@ -907,8 +921,8 @@
         const brg = bearingDeg(home.lat, home.lon, a.lat, a.lon);
         const altRaw = a.alt_baro === 'ground' ? 0 : Number(a.alt_baro ?? a.alt_geom ?? a.altitude ?? a.alt ?? 0);
         const alt = isFinite(altRaw) ? Math.max(0, Math.round(altRaw)) : 0;
-        const callsign = String(a.flight || a.callsign || a.r || hex.toUpperCase()).trim() || hex.toUpperCase();
-        const type = String(a.t || a.type || '').trim();
+        const type = cleanIdent(a.t || a.type);
+        const callsign = normalizeCallsign(a.flight || a.callsign, a.r, type, hex);
         const track = isFinite(Number(a.track)) ? Number(a.track) : null;
         const heli = a.heli === true || isHelicopter(a);
         const dir = bearingText(brg);

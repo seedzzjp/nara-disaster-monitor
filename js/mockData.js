@@ -168,7 +168,7 @@
       radar: { cells: [] },
       fire: {
         activeCount: 1,
-        outage: { count: 0, state: 'none', text: '停電なし' },
+        outage: { area: '奈良県内', count: 0, state: 'none', text: '停電なし', regions: [] },
         incidents: [
           { kind: '救急', time: hm(ago(now, 6)),   area: '田原本町 阪手', text: '急病', state: 'active' },
           { kind: '救急', time: hm(ago(now, 38)),  area: '橿原市 内膳町', text: '交通事故', state: 'done' },
@@ -246,7 +246,17 @@
       ],
     };
     d.fire.activeCount = 7;
-    d.fire.outage = { count: 3420, state: 'outage', text: '約3,420軒 停電中（倒木・浸水）' };
+    d.fire.outage = {
+      area: '奈良県内',
+      count: 450,
+      state: 'outage',
+      text: '奈良県内 3地域 計450軒 停電中',
+      regions: [
+        { municipality: '田原本町', area_detail: '千代付近', count: 120, status_text: '復旧作業中' },
+        { municipality: '橿原市',   area_detail: '今井町付近', count: 210, status_text: '原因調査中' },
+        { municipality: '桜井市',   area_detail: '三輪付近', count: 120, status_text: '復旧作業中' },
+      ],
+    };
     d.fire.incidents = [
       { kind: '救助', time: hm(ago(now, 4)),  area: '田原本町 八尾', text: '浸水による孤立 救助要請', state: 'active' },
       { kind: '警戒', time: hm(ago(now, 9)),  area: '田原本町 阪手', text: '寺川 越水警戒', state: 'active' },

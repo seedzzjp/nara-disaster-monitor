@@ -51,7 +51,7 @@
     jmaWarning: 'https://www.jma.go.jp/bosai/warning/#area_type=class20s&area_code=2936300&lang=ja',
     jmaNowc: 'https://www.jma.go.jp/bosai/nowc/',
     fire: 'https://www.naraksk119.jp/',
-    kanden: 'https://teideninfo.kansai-td.co.jp/',
+    kanden: 'https://www.kansai-td.co.jp/teiden-info/index.php',
     nhk: 'https://www3.nhk.or.jp/news/',
     kintetsu: 'https://www.kintetsu.jp/unkou/unkou.html',
     jrwest: 'https://trafficinfo.westjr.co.jp/kinki.html',
