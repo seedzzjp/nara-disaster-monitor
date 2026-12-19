@@ -462,7 +462,7 @@
         <span class="f-text">${x.isLocal ? '★ ' : ''}${esc(x.area)} ／ ${esc(x.text)}</span>
         <span class="f-state ${esc(x.state)}">${stLabel[x.state] || esc(x.state)}</span>
       </a></li>`;
-    }).join('') || '<li><a data-link="fire"><span class="f-text st-muted">現在、公開中の出動情報はありません（タップで公式確認）</span></a></li>';
+    }).join('') || '<li><a data-link="fire"><span class="f-text st-muted">現在、公開中の出動情報はありません</span></a></li>';
     setCardAlert('cardFire', f.outage.state === 'outage' || f.activeCount >= 5 ? 'warn' : null);
     applyLinks($('cardFire'));
   }
@@ -480,6 +480,9 @@
     const label = { normal: '平常', delay: '遅延・注意', stop: '見合わせ', error: 'エラー' };
     const roadLabel = { normal: '通常', delay: '規制・注意', stop: '通行止', error: 'エラー' };
     const list = state.data.traffic;
+    const shortTraffic = (s) => String(s || '')
+      .replace('平常通り運転しています', '平常運転')
+      .replace('規制情報はありません', '規制なし');
     $('trafficList').innerHTML = list.map((t) => {
       const hrefAttr = t.url ? `href="${esc(t.url)}" target="_blank" rel="noopener noreferrer"` : `data-link="${esc(t.link)}"`;
       const cls = t.state === 'error' ? 't-delay' : `t-${esc(t.state)}`;
@@ -487,7 +490,7 @@
       return `<li class="${cls}"><a ${hrefAttr}>
         <span class="t-icon">${t.type === 'road' ? '🛣️' : '🚃'}</span>
         <span class="t-name">${esc(t.name)}</span>
-        <span class="t-text">${esc(t.text)}</span>
+        <span class="t-text">${esc(shortTraffic(t.text))}</span>
         <span class="t-badge ${badgeCls}">${(t.type === 'road' ? roadLabel : label)[t.state] || esc(t.state)}</span>
       </a></li>`;
     }).join('');
@@ -499,7 +502,7 @@
   /* ---------------- 右列：ADS-B ---------------- */
   function renderAdsb() {
     const list = state.data.aircraft.slice().sort((a, b) => a.dist - b.dist);
-    $('aircraftList').innerHTML = list.slice(0, 5).map((a) => `
+    $('aircraftList').innerHTML = list.slice(0, 4).map((a) => `
       <li class="${a.heli ? 'heli' : ''}"><a data-link="adsb">
         <span class="ac-call">${a.heli ? '🚁 ' : ''}${esc(a.callsign)} <small class="st-muted">${esc(a.type)}</small></span>
         <span class="ac-alt">${Number(a.alt).toLocaleString()}ft</span>
@@ -519,8 +522,8 @@
 
   /* ---------------- ③ 最下部バー ---------------- */
   const SOURCE_LABELS = [
-    ['eew', '地震速報'], ['intensity', '震度情報'], ['weather', '雨雲・天気'], ['river', '河川水位'],
-    ['fire', '消防出動'], ['outage', '停電情報'], ['traffic', '鉄道・道路'], ['aircraft', '航空機'], ['news', 'ニュース'],
+    ['eew', '地震'], ['intensity', '震度'], ['weather', '天気'], ['river', '河川'],
+    ['fire', '消防'], ['outage', '停電'], ['traffic', '交通'], ['aircraft', '航空'], ['news', '報道'],
   ];
   function toHm(str) {
     const m = String(str || '').match(/(\d{2}:\d{2})/);

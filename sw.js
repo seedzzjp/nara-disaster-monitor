@@ -5,7 +5,7 @@
  * - data.json / raw.githubusercontent.com / 外部API: network-only（キャッシュせず常に最新取得）
  * ※ バージョン更新時は CACHE_VERSION を変更すること
  * ========================================================= */
-const CACHE_VERSION = 'v4.4.0-phase4';
+const CACHE_VERSION = 'v4.5.1-phase4';
 const SHELL_CACHE = `shell-${CACHE_VERSION}`;
 const TILE_CACHE = `tiles-${CACHE_VERSION}`;
 const TILE_LIMIT = 600;

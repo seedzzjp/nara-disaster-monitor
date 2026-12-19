@@ -69,10 +69,10 @@
     if (!vals.length) return;
 
     const th = st.thresholds || {};
-    const fs = Math.max(8, Math.min(10.5, h / 6.5));
-    const padL = Math.round(fs * 2.8);
-    const padR = 6;
-    const padT = 5;
+    const fs = Math.max(9.5, Math.min(12.5, h / 5.2));
+    const padL = Math.round(fs * 2.2);
+    const padR = 5;
+    const padT = 6;
     const padB = Math.round(fs + 4);
     const iw = Math.max(12, w - padL - padR);
     const ih = Math.max(12, h - padT - padB);
@@ -80,17 +80,10 @@
     const minVal = Math.min.apply(null, vals);
     const maxVal = Math.max.apply(null, vals);
 
-    // Y軸動的スケーリング（マイナス水位にも対応）
-    let yMin, yMax;
-    if (st.level === 'normal') {
-      yMin = minVal < 0.2 ? Math.floor((minVal - 0.15) * 10) / 10 : Math.max(0, Math.floor((minVal - 0.35) * 10) / 10);
-      yMax = Math.max(maxVal * 1.55, maxVal + 0.55);
-      if (yMax - yMin < 0.8) yMax = yMin + 0.8;
-    } else {
-      yMin = Math.min(0, Math.floor(minVal * 10) / 10);
-      const dangerRef = isFinite(th.danger) ? th.danger : maxVal;
-      yMax = Math.max(dangerRef * 1.12, maxVal * 1.08, 1);
-    }
+    // Y軸スケーリング：平常時でも必ず氾濫危険水位（danger）が枠内に収まるよう固定・調整
+    const dangerRef = isFinite(th.danger) ? th.danger : maxVal;
+    const yMin = Math.min(0, Math.floor((minVal - 0.15) * 10) / 10);
+    const yMax = Math.max(dangerRef * 1.12, maxVal * 1.15, 1.0);
 
     const x = (i) => padL + (vals.length === 1 ? iw : (iw * i) / (vals.length - 1));
     const y = (v) => padT + ih - ((v - yMin) / (yMax - yMin)) * ih;
@@ -121,29 +114,39 @@
     ctx.fillStyle = '#6f89a6';
     ctx.fillText(yMin.toFixed(1), padL - 3, padT + ih);
 
-    // 基準水位破線（氾濫危険: 赤 / 避難判断: 橙）
-    const drawRefLine = (val, color) => {
-      if (!isFinite(val) || val < yMin || val > yMax) return false;
+    // 基準水位破線（氾濫危険: 赤 / 避難判断: 橙）を常時描画
+    let dangerY = null;
+    const drawRefLine = (val, color, tag, skipLabelNearY) => {
+      if (!isFinite(val) || val < yMin || val > yMax) return null;
       const yy = y(val);
       ctx.save();
       ctx.strokeStyle = color;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.4;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
       ctx.moveTo(padL, yy);
       ctx.lineTo(padL + iw, yy);
       ctx.stroke();
       ctx.restore();
-      ctx.fillStyle = color;
-      ctx.fillText(val.toFixed(1), padL - 3, yy);
-      return true;
+      if (skipLabelNearY === null || Math.abs(yy - skipLabelNearY) >= fs) {
+        ctx.fillStyle = color;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(val.toFixed(1), padL - 2, yy);
+      }
+      if (tag) {
+        ctx.save();
+        ctx.font = `bold ${Math.max(8, fs - 1.5)}px "Noto Sans JP", system-ui, sans-serif`;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = color;
+        ctx.fillText(tag, padL + iw - 2, Math.max(padT + fs, yy - 2));
+        ctx.restore();
+      }
+      return yy;
     };
-    const drewDanger = drawRefLine(th.danger, '#ef4444');
-    const drewEvac = drawRefLine(th.evacuation, '#fb923c');
-    if (!drewDanger && !drewEvac) {
-      ctx.fillStyle = '#6f89a6';
-      ctx.fillText(yMax.toFixed(1), padL - 3, padT + fs * 0.4);
-    }
+    dangerY = drawRefLine(th.danger, '#ef4444', '危険', null);
+    drawRefLine(th.evacuation, '#fb923c', '', dangerY);
 
     // ライン色（平常時は河川別、警戒時はレベル色）
     const lineColor = st.level === 'normal'
@@ -182,27 +185,26 @@
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
 
-    // X軸時刻ラベル（左右両端の2点のみ、絶対に重ならないよう幅チェック）
-    const startTime = hist[0].time || '-12h';
-    const latestTime = hist[hist.length - 1].time || '現在';
-    const xFs = Math.max(8, Math.min(10, fs));
-    ctx.font = `${xFs}px "Noto Sans JP", system-ui, sans-serif`;
-    const wLeft = ctx.measureText(startTime).width;
-    const wRight = ctx.measureText(latestTime).width;
-    ctx.textBaseline = 'bottom';
-    if (wLeft + wRight + 8 <= iw) {
-      ctx.fillStyle = '#6f89a6';
-      ctx.textAlign = 'left';
-      ctx.fillText(startTime, padL, h - 1);
-      ctx.fillStyle = '#a9bfd6';
-      ctx.textAlign = 'right';
-      ctx.fillText(latestTime, padL + iw, h - 1);
-    } else {
-      // 極端に狭い場合でも最新時刻のみ右端にくっきり表示
-      ctx.fillStyle = '#a9bfd6';
-      ctx.textAlign = 'right';
-      ctx.fillText(latestTime, padL + iw, h - 1);
+    // X軸時刻ラベル（左端＝最古時刻、右端＝最新時刻、重ならないよう幅・表記を自動調整）
+    let startTime = hist[0].time || '-12h';
+    let latestTime = hist[hist.length - 1].time || '現在';
+    let xFs = Math.max(8.5, Math.min(11, fs));
+    ctx.font = `700 ${xFs}px "Noto Sans JP", system-ui, sans-serif`;
+    while (xFs > 6.5 && (ctx.measureText(startTime).width + ctx.measureText(latestTime).width + 6 > iw)) {
+      xFs -= 0.5;
+      ctx.font = `700 ${xFs}px "Noto Sans JP", system-ui, sans-serif`;
     }
+    if (ctx.measureText(startTime).width + ctx.measureText(latestTime).width + 6 > iw) {
+      startTime = startTime.slice(0, 2) + '時';
+      latestTime = latestTime.slice(0, 2) + '時';
+    }
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = '#94adc9';
+    ctx.textAlign = 'left';
+    ctx.fillText(startTime, padL, h - 1);
+    ctx.fillStyle = '#dce8f5';
+    ctx.textAlign = 'right';
+    ctx.fillText(latestTime, padL + iw, h - 1);
   }
 
   const MonitorCharts = {
