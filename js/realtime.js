@@ -320,12 +320,36 @@
       const mag = typeof hyp.magnitude === 'number' && hyp.magnitude >= 0 ? `M${hyp.magnitude.toFixed(1)}` : '';
       const epicenter = (typeof hyp.latitude === 'number' && hyp.latitude > 0 && typeof hyp.longitude === 'number' && hyp.longitude > 0)
         ? { lat: hyp.latitude, lon: hyp.longitude } : null;
+      const depth = typeof hyp.depth === 'number' && hyp.depth >= 0 ? hyp.depth : 10;
+      const originTime = (parseP2pTime(eq.originTime || eq.time || item.time) || new Date()).getTime();
+
+      // 自宅対象判定（奈良県が対象地域に含まれる、または自宅から250km圏内で震度3以上）
+      const naraArea = areas.find((a) => /奈良/.test(a.name || ''));
+      const home = C.getDisplayCoords();
+      const distKm = epicenter ? haversineKm(home.lat, home.lon, epicenter.lat, epicenter.lon) : null;
+      const homeSc = naraArea ? (naraArea.scaleTo && naraArea.scaleTo < 99 ? naraArea.scaleTo : naraArea.scaleFrom) : 0;
+      const homeInt = SCALE_MAP[homeSc] || (distKm != null && distKm <= 250 && maxSc >= 30 ? maxInt : null);
+      const isHomeTarget = Boolean(naraArea && (homeSc >= 30 || maxSc >= 30)) || (distKm != null && distKm <= 250 && maxSc >= 30);
+
+      let etaSec = null;
+      if (distKm != null) {
+        const hypoDist = Math.sqrt(distKm * distKm + depth * depth);
+        const travelSec = hypoDist / 3.5; // S波速度 ≒ 3.5km/s
+        const elapsedSec = Math.max(0, (Date.now() - originTime) / 1000);
+        etaSec = Math.max(0, Math.round(travelSec - elapsedSec));
+      }
+
       return {
+        id: item.id || item._id || `${place}_${eq.time || item.time || ''}`,
         state: 'warning',
         text: `緊急地震速報（警報）${place} ${mag}${maxInt ? ' 最大予測震度' + maxInt : ''}`.trim(),
         maxIntensity: maxInt,
+        homeIntensity: homeInt,
+        isHomeTarget,
+        etaSec,
         epicenter,
         place,
+        mag,
         time: (parseP2pTime(item.time) || new Date()).getTime(),
       };
     }

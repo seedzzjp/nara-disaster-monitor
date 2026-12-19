@@ -303,9 +303,17 @@
       { level: 'eew', text: '【緊急地震速報（警報）】奈良県北部で地震 強い揺れに警戒 ― 最大予測震度5強', link: 'jmaEew' },
     ];
     d.eew = {
+      id: 'demo-quake-1',
       state: 'warning',
       text: '緊急地震速報（警報）奈良県北部 M6.4 最大予測震度5強',
-      maxIntensity: '5強', epicenter: '奈良県北部', mag: 6.4, depth: 10,
+      maxIntensity: '5強',
+      homeIntensity: '5弱',
+      isHomeTarget: true,
+      etaSec: 18,
+      place: '奈良県北部',
+      mag: 'M6.4',
+      epicenter: '奈良県北部',
+      depth: 10,
     };
     d.monitor = { state: 'alert', text: '強震警戒中' };
     d.kmoni = {

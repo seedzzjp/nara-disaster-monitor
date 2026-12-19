@@ -248,6 +248,16 @@
         <label class="chk"><input type="checkbox" name="autoReload"> 自動リロードを有効にする</label>
         <p class="hint">警報・特別警報・緊急地震速報・津波警報の発令中は自動リロードをスキップします。</p>
       </fieldset>
+      <fieldset>
+        <legend>緊急地震速報（EEW）音声通知</legend>
+        <div class="field-row" style="align-items:center; justify-content:space-between;">
+          <label class="check-row" style="margin:0;">
+            <input id="setEewVoice" type="checkbox">
+            <span>自宅対象のEEW発令時に予想震度・カウントダウンを音声読み上げ</span>
+          </label>
+          <button type="button" id="btnTestEewVoice" class="btn btn-ghost">テスト再生</button>
+        </div>
+      </fieldset>
     </div>
     <div class="modal-foot">
       <button type="button" id="btnResetSettings" class="btn btn-ghost">初期値に戻す</button>
@@ -256,6 +266,31 @@
       <button type="submit" class="btn btn-primary">保存</button>
     </div>
   </form>
+</div>
+
+<!-- 自宅対象 緊急地震速報（EEW）全画面オーバーレイ -->
+<div id="eewOverlay" class="eew-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="eewOvTitle">
+  <div class="eew-ov-card">
+    <div class="eew-ov-top">
+      <span id="eewOvTitle" class="eew-ov-badge">⚠ 緊急地震速報（自宅対象）</span>
+      <div class="eew-ov-actions">
+        <button type="button" id="eewVoiceToggle" class="eew-ov-btn">🔊 音声 ON</button>
+        <button type="button" id="eewOverlayClose" class="eew-ov-btn eew-ov-close">✕ 閉じる / 解除</button>
+      </div>
+    </div>
+    <div id="eewOvPlace" class="eew-ov-place">奈良県北部 M6.4</div>
+    <div class="eew-ov-main">
+      <div class="eew-ov-int-box">
+        <span class="eew-ov-lbl">自宅付近 予想震度</span>
+        <span id="eewOvInt" class="eew-ov-int">5弱</span>
+      </div>
+      <div class="eew-ov-cd-box">
+        <span class="eew-ov-lbl">主要動 到達まで</span>
+        <span id="eewOvCountdown" class="eew-ov-cd num">あと 18 秒</span>
+      </div>
+    </div>
+    <div id="eewOvSub" class="eew-ov-sub">頭を守り、安全な場所へ移動してください</div>
+  </div>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>

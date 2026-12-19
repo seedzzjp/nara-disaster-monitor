@@ -25,6 +25,7 @@
     dataJsonUrl: '',              // 空欄時はホスティングURLから自動判定
     reloadTime: '03:30',
     autoReload: true,
+    eewVoice: true,               // 自宅対象EEW時の音声読み上げ
   });
 
   /** アプリ固定設定（コード管理・個人情報なし） */
@@ -86,6 +87,7 @@
     }
     if (isValidTime(raw.reloadTime)) s.reloadTime = raw.reloadTime;
     s.autoReload = raw.autoReload !== undefined ? !!raw.autoReload : DEFAULT_SETTINGS.autoReload;
+    s.eewVoice = raw.eewVoice !== undefined ? !!raw.eewVoice : DEFAULT_SETTINGS.eewVoice;
     return s;
   }
 

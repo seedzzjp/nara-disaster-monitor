@@ -294,6 +294,7 @@
     $('maxIntensity').innerHTML = d.eew.maxIntensity
       ? `<span class="dd-badge danger">震度${esc(d.eew.maxIntensity)}</span>`
       : '<span class="st-muted">―（予測なし）</span>';
+    updateEewOverlay(d.eew);
 
     $('quakeList').innerHTML = d.quakes.slice(0, 3).map((q) => {
       const magStr = q.magText || `M${Number(q.mag).toFixed(1)}`;
@@ -359,6 +360,119 @@
   }
 
   /* ---------------- 中央列：天気 ---------------- */
+  /* ---------------- 自宅対象 EEW 全画面オーバーレイ & 音声読み上げ ---------------- */
+  const dismissedEewIds = new Set();
+  let eewOverlayState = null;
+
+  function speakEew(text, interrupt) {
+    if (!C.get().eewVoice) return;
+    if (!('speechSynthesis' in global)) return;
+    try {
+      if (interrupt) global.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ja-JP';
+      u.rate = 1.08;
+      u.pitch = 1.05;
+      global.speechSynthesis.speak(u);
+    } catch (e) {
+      // 音声非対応・自動再生ブロック時は視覚表示のみ継続
+    }
+  }
+
+  function updateEewVoiceButton() {
+    const btn = $('eewVoiceToggle');
+    if (!btn) return;
+    const on = C.get().eewVoice;
+    btn.textContent = on ? '🔊 音声 ON' : '🔇 音声 OFF';
+  }
+
+  function closeEewOverlay(dismiss) {
+    const ov = $('eewOverlay');
+    if (ov) ov.classList.add('hidden');
+    if (eewOverlayState) {
+      if (eewOverlayState.timer) clearInterval(eewOverlayState.timer);
+      if (dismiss && eewOverlayState.id) dismissedEewIds.add(eewOverlayState.id);
+      eewOverlayState = null;
+    }
+    try { if ('speechSynthesis' in global) global.speechSynthesis.cancel(); } catch (e) { /* noop */ }
+  }
+
+  function renderEewOverlayTick() {
+    if (!eewOverlayState) return;
+    const cdEl = $('eewOvCountdown');
+    if (!cdEl) return;
+    const sec = eewOverlayState.remainingSec;
+    if (sec <= 0) {
+      cdEl.textContent = '到達';
+      cdEl.classList.add('arrived');
+      if (!eewOverlayState.spokenSec.has(0)) {
+        eewOverlayState.spokenSec.add(0);
+        speakEew('到達しました', true);
+      }
+      if (eewOverlayState.timer) {
+        clearInterval(eewOverlayState.timer);
+        eewOverlayState.timer = null;
+      }
+      return;
+    }
+    cdEl.textContent = `あと ${sec} 秒`;
+    cdEl.classList.remove('arrived');
+    if ([10, 5, 3, 2, 1].includes(sec) && !eewOverlayState.spokenSec.has(sec)) {
+      eewOverlayState.spokenSec.add(sec);
+      speakEew(sec === 10 ? 'あと10秒' : String(sec), true);
+    }
+  }
+
+  function updateEewOverlay(eew) {
+    const ov = $('eewOverlay');
+    if (!ov) return;
+    // 自宅対象外（遠方のみ・予測震度未設定・解除済み）の場合は表示しない
+    if (!eew || eew.state !== 'warning' || !eew.isHomeTarget) {
+      if (eew && eew.state === 'none') closeEewOverlay(false);
+      return;
+    }
+    const evId = eew.id || `${eew.place || ''}_${eew.maxIntensity || ''}`;
+    if (dismissedEewIds.has(evId)) return;
+
+    const homeInt = eew.homeIntensity || eew.maxIntensity;
+    if (!homeInt) return;
+
+    const isNew = !eewOverlayState || eewOverlayState.id !== evId;
+    if (isNew) {
+      if (eewOverlayState && eewOverlayState.timer) clearInterval(eewOverlayState.timer);
+      const eta = typeof eew.etaSec === 'number' && isFinite(eew.etaSec) ? Math.max(0, Math.round(eew.etaSec)) : 15;
+      eewOverlayState = {
+        id: evId,
+        remainingSec: eta,
+        spokenSec: new Set(),
+        timer: null,
+      };
+      const placeTxt = `${eew.place || '震源調査中'} ${eew.mag || ''}`.trim();
+      $('eewOvPlace').textContent = placeTxt;
+      const intEl = $('eewOvInt');
+      intEl.textContent = homeInt;
+      intEl.style.background = M.INT_COLORS[homeInt] || 'var(--danger)';
+      updateEewVoiceButton();
+      ov.classList.remove('hidden');
+
+      const areaName = C.APP.areaName || '田原本町';
+      const initMsg = eta > 0
+        ? `緊急地震速報。${areaName}付近、予想震度${homeInt}。到達まであと${eta}秒`
+        : `緊急地震速報。${areaName}付近、予想震度${homeInt}。到達しました`;
+      if (eta <= 0) eewOverlayState.spokenSec.add(0);
+      speakEew(initMsg, true);
+
+      renderEewOverlayTick();
+      if (eewOverlayState.remainingSec > 0) {
+        eewOverlayState.timer = setInterval(() => {
+          if (!eewOverlayState) return;
+          eewOverlayState.remainingSec = Math.max(0, eewOverlayState.remainingSec - 1);
+          renderEewOverlayTick();
+        }, 1000);
+      }
+    }
+  }
+
   function renderWeather() {
     const w = state.data.weather;
     $('wxIcon').textContent = w.icon;
@@ -883,6 +997,7 @@
     if (f.dataJsonUrl) f.dataJsonUrl.value = s.dataJsonUrl || '';
     f.reloadTime.value = s.reloadTime;
     f.autoReload.checked = s.autoReload;
+    if ($('setEewVoice')) $('setEewVoice').checked = s.eewVoice;
     updateCoordPreview();
     $('settingsModal').classList.remove('hidden');
   }
@@ -923,9 +1038,26 @@
         hideHomePin: f.hideHomePin.checked, adsbSource: src, adsbCustomUrl: f.adsbCustomUrl.value,
         dataJsonUrl: f.dataJsonUrl ? f.dataJsonUrl.value : '',
         reloadTime: f.reloadTime.value, autoReload: f.autoReload.checked,
+        eewVoice: $('setEewVoice') ? $('setEewVoice').checked : true,
       });
       closeSettings();
     });
+    if ($('btnTestEewVoice')) {
+      $('btnTestEewVoice').addEventListener('click', () => {
+        speakEew(`緊急地震速報のテストです。${C.APP.areaName || '田原本町'}付近、予想震度4。到達まであと10秒`, true);
+      });
+    }
+    if ($('eewVoiceToggle')) {
+      $('eewVoiceToggle').addEventListener('click', () => {
+        const next = !C.get().eewVoice;
+        C.save({ eewVoice: next });
+        updateEewVoiceButton();
+        if (!next) { try { if ('speechSynthesis' in global) global.speechSynthesis.cancel(); } catch (e) { /* noop */ } }
+      });
+    }
+    if ($('eewOverlayClose')) {
+      $('eewOverlayClose').addEventListener('click', () => closeEewOverlay(true));
+    }
     $('btnResetSettings').addEventListener('click', () => {
       if (confirm('この端末に保存した自宅設定をすべて削除し、初期値に戻しますか？')) { C.reset(); openSettings(); }
     });
