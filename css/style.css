@@ -416,6 +416,7 @@ dl, dd { margin: 0; }
   background: var(--bg-2); border-radius: .4rem; border-left: .35rem solid var(--ok); min-width: 0; overflow: hidden;
 }
 .traffic-list li.t-delay a { border-left-color: var(--warn); background: rgba(255,176,32,.1); }
+.traffic-list li.t-partial a { border-left-color: var(--orange); background: rgba(255,122,26,.14); }
 .traffic-list li.t-stop a { border-left-color: var(--danger); background: rgba(255,59,59,.14); }
 .t-icon { flex: none; font-size: 1.05rem; width: 1.3rem; text-align: center; }
 .t-name { flex: none; width: 10.6rem; font-weight: 800; font-size: 1.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -423,6 +424,7 @@ dl, dd { margin: 0; }
 .t-badge { flex: none; font-size: .96rem; font-weight: 800; padding: .08rem .5rem; border-radius: .3rem; min-width: 5.2rem; text-align: center; }
 .t-badge.normal { background: var(--ok-bg); color: var(--ok); border: 1px solid rgba(46,204,113,.5); }
 .t-badge.delay { background: var(--warn); color: #1a0d00; }
+.t-badge.partial { background: var(--orange); color: #1a0d00; }
 .t-badge.stop { background: var(--danger); color: #fff; animation: pulse-bg 1.2s infinite; }
 
 /* ---------------- 右列カード2：ADS-B ---------------- */

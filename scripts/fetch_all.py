@@ -330,37 +330,69 @@ def fetch_rivers(session: requests.Session, prev: dict[str, Any]) -> dict[str, A
 # =====================================================================
 def fetch_fire(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any]:
     ts = iso_jst()
-    today_md = datetime.now(JST).strftime("%m/%d")
+    now_dt = now_jst()
+    today_md = now_dt.strftime("%m/%d")
+    now_hm = now_dt.strftime("%H:%M")
     last_ok = prev_last_success(prev, "fire")
     official_url = "https://www.naraksk119.jp/"
+    alert_url = "https://www.naraksk119.jp/alert/index.html"
     prev_fire = prev.get("fire") if isinstance(prev, dict) else {}
-    prev_hist = []
+    prev_hist: list[dict[str, Any]] = []
     if isinstance(prev_fire, dict):
         for x in (prev_fire.get("history") or []) + (prev_fire.get("items") or []):
             if isinstance(x, dict) and x.get("type"):
                 prev_hist.append(x)
 
+    def _norm_hm(raw_t: str) -> str:
+        m = re.search(r"(\d{1,2})\s*[:時]\s*(\d{2})", raw_t or "")
+        if not m:
+            return now_hm
+        return f"{int(m.group(1)):02d}:{m.group(2)}"
+
+    def _norm_kind(raw_txt: str) -> str:
+        if "火災" in raw_txt:
+            return "火災"
+        if "救助" in raw_txt or "水難" in raw_txt:
+            return "救助"
+        if "救急" in raw_txt:
+            return "救急"
+        if "警戒" in raw_txt:
+            return "警戒"
+        return "その他"
+
     def _merge_history(current_items: list[dict[str, Any]], old_hist: list[dict[str, Any]]) -> list[dict[str, Any]]:
         merged: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+        cur_keys: set[tuple[str, str, str, str]] = set()
+        for x in current_items:
+            cur_keys.add((str(x.get("type", "")), str(x.get("date") or today_md), str(x.get("time", "")), str(x.get("location", ""))))
+
         for x in old_hist:
-            key = (str(x.get("type", "")), str(x.get("time", "")), str(x.get("location", "")), str(x.get("detail", "")))
+            dt_str = str(x.get("date") or today_md)
+            tm_str = str(x.get("time") or "--:--")
+            key = (str(x.get("type", "")), dt_str, tm_str, str(x.get("location", "")))
+            old_status = str(x.get("status", "完了"))
+            # 前回「出動中」だったが今回の公式一覧から消えた案件は「完了/鎮火」として履歴保持
+            if key not in cur_keys and old_status == "出動中":
+                old_status = "鎮火" if x.get("type") == "火災" else "完了"
             merged[key] = {
                 "type": x.get("type", "その他"),
-                "date": x.get("date") or today_md,
-                "time": x.get("time", "--:--"),
+                "date": dt_str,
+                "time": tm_str,
                 "location": x.get("location", ""),
                 "detail": x.get("detail", ""),
-                "status": x.get("status", "完了"),
+                "status": old_status,
                 "is_local": bool(x.get("is_local")),
                 "recorded_at": x.get("recorded_at") or ts,
             }
         for x in current_items:
-            key = (str(x.get("type", "")), str(x.get("time", "")), str(x.get("location", "")), str(x.get("detail", "")))
+            dt_str = str(x.get("date") or today_md)
+            tm_str = str(x.get("time") or now_hm)
+            key = (str(x.get("type", "")), dt_str, tm_str, str(x.get("location", "")))
             prev_rec = merged.get(key, {}).get("recorded_at")
             merged[key] = {
                 "type": x.get("type", "その他"),
-                "date": x.get("date") or today_md,
-                "time": x.get("time", "--:--"),
+                "date": dt_str,
+                "time": tm_str,
                 "location": x.get("location", ""),
                 "detail": x.get("detail", ""),
                 "status": x.get("status", "出動中"),
@@ -372,42 +404,65 @@ def fetch_fire(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any
         return hist_list[:20]
 
     try:
-        res = session.get(official_url, timeout=TIMEOUT)
+        res = session.get(alert_url, timeout=TIMEOUT)
         res.raise_for_status()
-        res.encoding = res.apparent_encoding or "utf-8"
+        # alert/index.html は Shift_JIS (cp932)
+        if "shift_jis" in (res.apparent_encoding or "").lower() or "shift_jis" in res.text.lower():
+            res.encoding = "cp932"
+        else:
+            res.encoding = res.apparent_encoding or "utf-8"
         soup = make_soup(res.text)
-        text = soup.get_text(" ", strip=True)
+        lis = [li.get_text(" ", strip=True) for li in soup.find_all("li") if li.get_text(strip=True)]
+        raw_text = soup.get_text(" ", strip=True)
 
         items: list[dict[str, Any]] = []
-        pattern = re.compile(
-            r"(火災|救急|救助|警戒|その他)[^\d]{0,12}(\d{1,2}[:時]\d{2})[^。\n]{0,80}"
-        )
-        for m in pattern.finditer(text):
-            snippet = m.group(0).strip()
-            kind = m.group(1)
-            tm = m.group(2).replace("時", ":")
-            is_local = "田原本" in snippet
-            st = "鎮火" if "鎮火" in snippet else ("完了" if ("完了" in snippet or "終了" in snippet) else "出動中")
-            body = re.sub(r"^(火災|救急|救助|警戒|その他)\s*", "", snippet)
-            body = body.replace(m.group(2), "").strip(" 　・/：:")
-            parts = re.split(r"[\s　・/]+", body, maxsplit=1)
-            location = (parts[0] if parts else "奈良県広域管内")[:24]
-            detail = (parts[1] if len(parts) > 1 else body)[:40] or f"{kind}事案"
+        for li_txt in lis:
+            if "災害は発生しておりません" in li_txt or "発生しておりません" in li_txt:
+                continue
+            kind = _norm_kind(li_txt)
+            tm = _norm_hm(li_txt)
+            is_local = "田原本" in li_txt
+            st = "鎮火" if "鎮火" in li_txt else ("完了" if ("完了" in li_txt or "終了" in li_txt) else "出動中")
+            # 地名・内容の抽出
+            muni_m = re.search(r"([^\s、。　]{1,8}(?:市|町|村)[^\s、。　]{0,12})", li_txt)
+            location = muni_m.group(1) if muni_m else "奈良県広域管内"
+            detail = re.sub(r"\s+", " ", li_txt)[:48]
             items.append({
                 "type": kind,
                 "date": today_md,
                 "time": tm,
-                "location": location,
+                "location": location[:24],
                 "detail": detail,
                 "status": st,
                 "is_local": is_local,
                 "recorded_at": ts,
             })
-            if len(items) >= 6:
-                break
+
+        # <li> 以外の形式で掲載された場合のフォールバック
+        if not items and "災害は発生しておりません" not in raw_text:
+            pattern = re.compile(r"(火災|救急|救助|警戒|その他)[^\d]{0,12}(\d{1,2}[:時]\d{2})[^。\n]{0,80}")
+            for m in pattern.finditer(raw_text):
+                snippet = m.group(0).strip()
+                kind = _norm_kind(snippet)
+                tm = _norm_hm(m.group(2))
+                is_local = "田原本" in snippet
+                st = "鎮火" if "鎮火" in snippet else ("完了" if ("完了" in snippet or "終了" in snippet) else "出動中")
+                muni_m = re.search(r"([^\s、。　]{1,8}(?:市|町|村)[^\s、。　]{0,12})", snippet)
+                location = muni_m.group(1) if muni_m else "奈良県広域管内"
+                items.append({
+                    "type": kind,
+                    "date": today_md,
+                    "time": tm,
+                    "location": location[:24],
+                    "detail": snippet[:48],
+                    "status": st,
+                    "is_local": is_local,
+                    "recorded_at": ts,
+                })
 
         active_count = sum(1 for x in items if x["status"] == "出動中")
         history = _merge_history(items, prev_hist)
+        print(f"[fire] li={len(lis)} parsed={len(items)} active={active_count} history={len(history)} snippet={raw_text[:80]!r}")
         return {
             "updated_at": ts,
             "last_success_at": ts,
@@ -418,6 +473,7 @@ def fetch_fire(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any
             "history": history,
         }
     except Exception as exc:
+        print(f"[fire] ERROR: {exc} (kept prev_hist={len(prev_hist)})")
         return {
             "updated_at": ts,
             "last_success_at": last_ok,
@@ -548,16 +604,41 @@ def fetch_power(session: requests.Session, prev: dict[str, Any]) -> dict[str, An
 # =====================================================================
 # 4. 鉄道・道路運行情報 (近鉄・JR西日本・Yahoo!道路交通情報/JARTIC)
 # =====================================================================
-def classify_rail_text(line_name: str, full_text: str) -> tuple[str, str]:
-    idx = full_text.find(line_name)
+def classify_rail_text(line_name: str, full_text: str) -> tuple[str, str, str]:
+    """路線名周辺のテキストから (status, status_text, summary) を判定する"""
+    # フッター・他社線運行情報などの定型文を除外
+    body = full_text
+    for stop_kw in ("近鉄列車運行情報について", "他社線運行情報", "鉄道運行情報について"):
+        pos = body.find(stop_kw)
+        if pos > 0:
+            body = body[:pos]
+
+    idx = body.find(line_name)
     if idx < 0:
-        return "normal", "平常通り運転しています"
-    window = full_text[idx : idx + 120]
-    if any(k in window for k in ("運転見合わせ", "運休", "見合わせ")):
-        return "suspended", "運転見合わせ・運休の情報があります"
+        return "normal", "平常運転", "平常通り運転しています"
+    window = body[idx : idx + 140]
+
+    # 平常明記
+    if "平常通り" in window or "平常どおり" in window:
+        return "normal", "平常運転", "平常通り運転しています"
+
+    # 一部運休（全線停止の「見合わせ」と明確に区別する）
+    if "一部運休" in window or ("一部" in window and "運休" in window) or "一部列車が運休" in window:
+        return "partial_suspend", "一部運休", "一部運休が発生しています"
+
+    # 運転見合わせ（全線・主要区間停止）
+    if "運転見合わせ" in window or "見合わせ" in window or "全線" in window and "運休" in window:
+        return "suspend", "運転見合わせ", "運転見合わせの情報があります"
+
+    # 単独「運休」の場合も一部運休表記がなければ運転見合わせ扱い
+    if "運休" in window:
+        return "suspend", "運転見合わせ", "運休・運転見合わせの情報があります"
+
+    # 遅延
     if any(k in window for k in ("遅れ", "遅延", "見込", "ダイヤ乱れ", "お知らせ")):
-        return "delay", "遅れ・ダイヤ乱れの情報があります"
-    return "normal", "平常通り運転しています"
+        return "delay", "遅延", "遅れ・ダイヤ乱れの情報があります"
+
+    return "normal", "平常運転", "平常通り運転しています"
 
 
 def parse_yahoo_road(html: str) -> tuple[str, str]:
@@ -610,17 +691,17 @@ def fetch_traffic(session: requests.Session, prev: dict[str, Any]) -> dict[str, 
         res.encoding = res.apparent_encoding or "utf-8"
         ktext = make_soup(res.text).get_text(" ", strip=True)
         for lid, name, kw in kintetsu_lines:
-            st, summary = classify_rail_text(kw, ktext)
+            st, st_text, summary = classify_rail_text(kw, ktext)
             items.append({
                 "id": lid, "name": name, "category": "rail",
-                "status": st, "summary": summary, "official_url": kintetsu_url,
+                "status": st, "status_text": st_text, "summary": summary, "official_url": kintetsu_url,
             })
     except Exception as exc:
         errors.append(f"近鉄: {exc}")
         for lid, name, _ in kintetsu_lines:
             items.append({
                 "id": lid, "name": name, "category": "rail",
-                "status": "error", "summary": "取得エラー（公式で確認）", "official_url": kintetsu_url,
+                "status": "error", "status_text": "取得エラー", "summary": "取得エラー（公式で確認）", "official_url": kintetsu_url,
             })
 
     jr_url = "https://trafficinfo.westjr.co.jp/kinki.html"
@@ -634,17 +715,17 @@ def fetch_traffic(session: requests.Session, prev: dict[str, Any]) -> dict[str, 
         res.encoding = res.apparent_encoding or "utf-8"
         jtext = make_soup(res.text).get_text(" ", strip=True)
         for lid, name, kw in jr_lines:
-            st, summary = classify_rail_text(kw, jtext)
+            st, st_text, summary = classify_rail_text(kw, jtext)
             items.append({
                 "id": lid, "name": name, "category": "rail",
-                "status": st, "summary": summary, "official_url": jr_url,
+                "status": st, "status_text": st_text, "summary": summary, "official_url": jr_url,
             })
     except Exception as exc:
         errors.append(f"JR西日本: {exc}")
         for lid, name, _ in jr_lines:
             items.append({
                 "id": lid, "name": name, "category": "rail",
-                "status": "error", "summary": "取得エラー（公式で確認）", "official_url": jr_url,
+                "status": "error", "status_text": "取得エラー", "summary": "取得エラー（公式で確認）", "official_url": jr_url,
             })
 
     road_specs = [

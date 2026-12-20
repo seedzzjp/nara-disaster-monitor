@@ -601,8 +601,8 @@
 
   /* ---------------- 右列：運行情報 ---------------- */
   function renderTraffic() {
-    const label = { normal: '平常', delay: '遅延・注意', stop: '見合わせ', error: 'エラー' };
-    const roadLabel = { normal: '通常', delay: '規制・注意', stop: '通行止', error: 'エラー' };
+    const label = { normal: '平常', delay: '遅延・注意', partial: '一部運休', stop: '見合わせ', error: 'エラー' };
+    const roadLabel = { normal: '通常', delay: '規制・注意', partial: '一部規制', stop: '通行止', error: 'エラー' };
     const list = state.data.traffic;
     const shortTraffic = (s) => String(s || '')
       .replace('平常通り運転しています', '平常運転')
@@ -611,14 +611,18 @@
       const hrefAttr = t.url ? `href="${esc(t.url)}" target="_blank" rel="noopener noreferrer"` : `data-link="${esc(t.link)}"`;
       const cls = t.state === 'error' ? 't-delay' : `t-${esc(t.state)}`;
       const badgeCls = t.state === 'error' ? 'delay' : esc(t.state);
+      const badgeText = (t.type === 'road' ? roadLabel : label)[t.state] || t.statusText || esc(t.state);
+      const mainText = (t.state === 'partial' || t.state === 'stop' || t.state === 'delay')
+        ? (t.statusText || shortTraffic(t.text))
+        : shortTraffic(t.text);
       return `<li class="${cls}"><a ${hrefAttr}>
         <span class="t-icon">${t.type === 'road' ? '🛣️' : '🚃'}</span>
         <span class="t-name">${esc(t.name)}</span>
-        <span class="t-text">${esc(shortTraffic(t.text))}</span>
-        <span class="t-badge ${badgeCls}">${(t.type === 'road' ? roadLabel : label)[t.state] || esc(t.state)}</span>
+        <span class="t-text">${esc(mainText)}</span>
+        <span class="t-badge ${badgeCls}">${esc(badgeText)}</span>
       </a></li>`;
     }).join('');
-    const lv = list.some((t) => t.state === 'stop') ? 'danger' : list.some((t) => t.state === 'delay') ? 'warn' : null;
+    const lv = list.some((t) => t.state === 'stop') ? 'danger' : list.some((t) => t.state === 'delay' || t.state === 'partial') ? 'warn' : null;
     setCardAlert('cardTraffic', lv);
     applyLinks($('cardTraffic'));
   }
@@ -796,15 +800,21 @@
       const tr = json.traffic;
       const isErr = tr.status === 'error';
       if (Array.isArray(tr.items) && tr.items.length) {
+        const mapTrafficState = (st) => {
+          if (st === 'suspend' || st === 'suspended') return 'stop';
+          if (st === 'partial_suspend') return 'partial';
+          return st || 'normal';
+        };
         state.data.traffic = tr.items.map((x) => ({
           name: x.name,
           type: x.category === 'road' ? 'road' : 'rail',
-          state: x.status === 'suspended' ? 'stop' : (x.status || 'normal'),
+          state: mapTrafficState(x.status),
+          statusText: x.status_text || '',
           text: x.summary || '',
           url: x.official_url || '',
         }));
       }
-      const hasAlert = (tr.items || []).some((x) => x.status === 'suspended' || x.status === 'delay');
+      const hasAlert = (tr.items || []).some((x) => ['suspend', 'suspended', 'partial_suspend', 'delay'].includes(x.status));
       const tTs = isoToHms(isErr ? tr.last_success_at : tr.updated_at);
       state.data.sources.traffic = {
         status: isErr ? 'error' : (hasAlert || stale ? 'alert' : 'ok'),
