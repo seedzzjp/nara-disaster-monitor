@@ -170,15 +170,15 @@
         activeCount: 1,
         outage: { area: '奈良県内', count: 0, state: 'none', text: '停電なし', regions: [] },
         incidents: [
-          { kind: '救急', time: hm(ago(now, 6)),   area: '田原本町 阪手', text: '急病', state: 'active' },
-          { kind: '救急', time: hm(ago(now, 38)),  area: '橿原市 内膳町', text: '交通事故', state: 'done' },
-          { kind: '火災', time: hm(ago(now, 102)), area: '大和郡山市 小泉町', text: 'その他火災（枯草）', state: 'out' },
-          { kind: '警戒', time: hm(ago(now, 165)), area: '天理市 川原城町', text: '警戒出動', state: 'done' },
+          { kind: '救急', date: `${pad(now.getMonth() + 1)}/${pad(now.getDate())}`, time: hm(ago(now, 6)),   area: '田原本町阪手付近', text: '急病', state: 'active', isLocal: true },
+          { kind: '火災', date: `${pad(now.getMonth() + 1)}/${pad(now.getDate())}`, time: hm(ago(now, 38)),  area: '橿原市土橋町付近', text: '車両火災', state: 'out', isLocal: false },
+          { kind: '火災', date: `${pad(now.getMonth() + 1)}/${pad(now.getDate())}`, time: hm(ago(now, 102)), area: '大和郡山市小泉町付近', text: 'その他火災（枯草）', state: 'out', isLocal: false },
+          { kind: '警戒', date: `${pad(now.getMonth() + 1)}/${pad(now.getDate())}`, time: hm(ago(now, 165)), area: '天理市川原城町付近', text: '警戒出動', state: 'done', isLocal: false },
         ],
         history: [
-          { kind: '救急', date: `${now.getMonth() + 1}/${now.getDate()}`, time: hm(ago(now, 38)),  area: '橿原市 内膳町', text: '交通事故', state: 'done' },
-          { kind: '火災', date: `${now.getMonth() + 1}/${now.getDate()}`, time: hm(ago(now, 102)), area: '大和郡山市 小泉町', text: 'その他火災（枯草）', state: 'out' },
-          { kind: '警戒', date: `${now.getMonth() + 1}/${now.getDate()}`, time: hm(ago(now, 165)), area: '天理市 川原城町', text: '警戒出動', state: 'done' },
+          { kind: '火災', date: `${pad(now.getMonth() + 1)}/${pad(now.getDate())}`, time: hm(ago(now, 38)),  area: '橿原市土橋町付近', text: '車両火災', state: 'out', isLocal: false },
+          { kind: '火災', date: `${pad(now.getMonth() + 1)}/${pad(now.getDate())}`, time: hm(ago(now, 102)), area: '大和郡山市小泉町付近', text: 'その他火災（枯草）', state: 'out', isLocal: false },
+          { kind: '警戒', date: `${pad(now.getMonth() + 1)}/${pad(now.getDate())}`, time: hm(ago(now, 165)), area: '天理市川原城町付近', text: '警戒出動', state: 'done', isLocal: false },
         ],
       },
       news: [

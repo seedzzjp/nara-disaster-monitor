@@ -750,24 +750,32 @@
     // 1. 河川水位
     if (json.rivers) applyRiverData(json.rivers, stale);
 
-    // 2. 消防出動
+    // 2. 消防出動（エラー時も前回履歴が消えないよう history / items を安全に反映）
     if (json.fire) {
       const f = json.fire;
       const stMap = { '出動中': 'active', '完了': 'done', '鎮火': 'out' };
       const isErr = f.status === 'error';
+      const mapFireItem = (x) => ({
+        kind: x.type || 'その他',
+        date: x.date || '',
+        time: x.time || '--:--',
+        area: x.location || '',
+        text: x.detail || '',
+        state: stMap[x.status] || 'done',
+        isLocal: !!x.is_local,
+      });
       if (!isErr) {
-        const mapFireItem = (x) => ({
-          kind: x.type || 'その他',
-          date: x.date || '',
-          time: x.time || '--:--',
-          area: x.location || '',
-          text: x.detail || '',
-          state: stMap[x.status] || 'done',
-          isLocal: !!x.is_local,
-        });
         state.data.fire.activeCount = Number(f.active_count || 0);
         state.data.fire.incidents = (f.items || []).slice(0, 4).map(mapFireItem);
         state.data.fire.history = (f.history || []).slice(0, 20).map(mapFireItem);
+      } else {
+        if (Array.isArray(f.items) && f.items.length > 0) {
+          state.data.fire.activeCount = Number(f.active_count || 0);
+          state.data.fire.incidents = f.items.slice(0, 4).map(mapFireItem);
+        }
+        if (Array.isArray(f.history) && f.history.length > 0) {
+          state.data.fire.history = f.history.slice(0, 20).map(mapFireItem);
+        }
       }
       const fTs = isoToHms(isErr ? f.last_success_at : f.updated_at);
       state.data.sources.fire = {

@@ -326,8 +326,15 @@ def fetch_rivers(session: requests.Session, prev: dict[str, Any]) -> dict[str, A
 
 
 # =====================================================================
-# 2. 奈良県広域消防組合 (災害・出動情報)
+# 2. 奈良県広域消防組合 (災害・出動情報・自宅近隣優先ソート＋履歴蓄積)
 # =====================================================================
+FIRE_HOME_MUNICIPALITY = "田原本町"
+FIRE_NEARBY_MUNICIPALITIES = (
+    "橿原市", "桜井市", "天理市", "川西町", "三宅町",
+    "広陵町", "大和高田市", "大和郡山市", "明日香村", "高取町",
+)
+
+
 def fetch_fire(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any]:
     ts = iso_jst()
     now_dt = now_jst()
@@ -338,15 +345,25 @@ def fetch_fire(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any
     alert_url = "https://www.naraksk119.jp/alert/index.html"
     prev_fire = prev.get("fire") if isinstance(prev, dict) else {}
     prev_hist: list[dict[str, Any]] = []
+    prev_items_valid: list[dict[str, Any]] = []
+    prev_fresh = False
     if isinstance(prev_fire, dict):
+        if prev_fire.get("updated_at"):
+            try:
+                prev_dt = datetime.fromisoformat(str(prev_fire["updated_at"]))
+                prev_fresh = (now_dt - prev_dt) <= timedelta(minutes=60)
+            except Exception:
+                prev_fresh = False
+        if prev_fresh and prev_fire.get("status") == "ok":
+            prev_items_valid = [x for x in (prev_fire.get("items") or []) if isinstance(x, dict) and x.get("type")]
         for x in (prev_fire.get("history") or []) + (prev_fire.get("items") or []):
             if isinstance(x, dict) and x.get("type"):
                 prev_hist.append(x)
 
-    def _norm_hm(raw_t: str) -> str:
+    def _extract_explicit_hm(raw_t: str) -> str | None:
         m = re.search(r"(\d{1,2})\s*[:時]\s*(\d{2})", raw_t or "")
         if not m:
-            return now_hm
+            return None
         return f"{int(m.group(1)):02d}:{m.group(2)}"
 
     def _norm_kind(raw_txt: str) -> str:
@@ -360,129 +377,247 @@ def fetch_fire(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any
             return "警戒"
         return "その他"
 
-    def _merge_history(current_items: list[dict[str, Any]], old_hist: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        merged: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-        cur_keys: set[tuple[str, str, str, str]] = set()
-        for x in current_items:
-            cur_keys.add((str(x.get("type", "")), str(x.get("date") or today_md), str(x.get("time", "")), str(x.get("location", ""))))
+    def _clean_location(raw_loc: str) -> str:
+        # 読み仮名カッコ（ツチハシチョウ）や末尾助詞（付近で／付近の等）を正規化
+        s = re.sub(r"[（(][ァ-ヶー・\s]+[）)]", "", raw_loc or "")
+        s = re.sub(r"\s+", "", s)
+        s = re.sub(r"付近[でのにへは、。]*$", "付近", s)
+        s = re.sub(r"[でのにへは、。]+$", "", s)
+        return (s or "奈良県広域管内")[:24]
 
-        for x in old_hist:
-            dt_str = str(x.get("date") or today_md)
-            tm_str = str(x.get("time") or "--:--")
-            key = (str(x.get("type", "")), dt_str, tm_str, str(x.get("location", "")))
-            old_status = str(x.get("status", "完了"))
-            # 前回「出動中」だったが今回の公式一覧から消えた案件は「完了/鎮火」として履歴保持
-            if key not in cur_keys and old_status == "出動中":
-                old_status = "鎮火" if x.get("type") == "火災" else "完了"
-            merged[key] = {
-                "type": x.get("type", "その他"),
-                "date": dt_str,
-                "time": tm_str,
-                "location": x.get("location", ""),
-                "detail": x.get("detail", ""),
-                "status": old_status,
-                "is_local": bool(x.get("is_local")),
-                "recorded_at": x.get("recorded_at") or ts,
-            }
-        for x in current_items:
-            dt_str = str(x.get("date") or today_md)
-            tm_str = str(x.get("time") or now_hm)
-            key = (str(x.get("type", "")), dt_str, tm_str, str(x.get("location", "")))
-            prev_rec = merged.get(key, {}).get("recorded_at")
-            merged[key] = {
-                "type": x.get("type", "その他"),
-                "date": dt_str,
-                "time": tm_str,
-                "location": x.get("location", ""),
-                "detail": x.get("detail", ""),
-                "status": x.get("status", "出動中"),
-                "is_local": bool(x.get("is_local")),
-                "recorded_at": prev_rec or ts,
-            }
-        hist_list = list(merged.values())
-        hist_list.sort(key=lambda r: (str(r.get("recorded_at", "")), str(r.get("date", "")), str(r.get("time", ""))), reverse=True)
-        return hist_list[:20]
+    def _extract_location(raw_txt: str) -> str:
+        cleaned = re.sub(r"[（(][ァ-ヶー・\s]+[）)]", "", raw_txt or "")
+        for muni in NARA_MUNICIPALITIES:
+            idx = cleaned.find(muni)
+            if idx >= 0:
+                seg = cleaned[idx:]
+                m = re.match(r"([^\s、。　]{2,20})", seg)
+                if m:
+                    return _clean_location(m.group(1))
+                return muni
+        muni_m = re.search(r"([^\s、。　]{1,8}(?:市|町|村)[^\s、。　]{0,12})", cleaned)
+        return _clean_location(muni_m.group(1)) if muni_m else "奈良県広域管内"
 
-    try:
-        res = session.get(alert_url, timeout=TIMEOUT)
-        res.raise_for_status()
-        # alert/index.html は Shift_JIS (cp932)
-        if "shift_jis" in (res.apparent_encoding or "").lower() or "shift_jis" in res.text.lower():
-            res.encoding = "cp932"
-        else:
-            res.encoding = res.apparent_encoding or "utf-8"
-        soup = make_soup(res.text)
+    def _proximity_rank(text: str) -> int:
+        if "田原本" in text:
+            return 0
+        if any(m in text for m in FIRE_NEARBY_MUNICIPALITIES):
+            return 1
+        return 2
+
+    def _dedup_key(item: dict[str, Any]) -> tuple[str, str, str, str]:
+        kind = str(item.get("type") or "その他")
+        dt_str = str(item.get("date") or today_md)
+        norm_loc = _clean_location(str(item.get("location") or ""))
+        norm_loc_base = re.sub(r"付近$", "", norm_loc)
+        # 本文中に明示時刻がある場合のみ時刻をキーに含める（只今〜形式は同一事案の重複蓄積を防ぐ）
+        exp_hm = _extract_explicit_hm(str(item.get("detail") or ""))
+        return (kind, dt_str, exp_hm or "", norm_loc_base)
+
+    def _decode_fire_html(resp: requests.Response) -> str:
+        raw = resp.content
+        for enc in ("cp932", "utf-8", "euc_jp"):
+            try:
+                txt = raw.decode(enc)
+                if any(k in txt for k in ("災害", "火災", "救急", "救助", "警戒", "消防", "奈良", "管内")):
+                    return txt
+            except Exception:
+                continue
+        resp.encoding = resp.apparent_encoding or "cp932"
+        return resp.text
+
+    def _parse_alert_html(html: str) -> tuple[list[dict[str, Any]], int, str]:
+        soup = make_soup(html)
         lis = [li.get_text(" ", strip=True) for li in soup.find_all("li") if li.get_text(strip=True)]
-        raw_text = soup.get_text(" ", strip=True)
-
+        raw_text = re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
         items: list[dict[str, Any]] = []
+
         for li_txt in lis:
             if "災害は発生しておりません" in li_txt or "発生しておりません" in li_txt:
                 continue
             kind = _norm_kind(li_txt)
-            tm = _norm_hm(li_txt)
-            is_local = "田原本" in li_txt
+            exp_hm = _extract_explicit_hm(li_txt)
+            tm = exp_hm or now_hm
+            loc = _extract_location(li_txt)
+            prox = _proximity_rank(loc + " " + li_txt)
             st = "鎮火" if "鎮火" in li_txt else ("完了" if ("完了" in li_txt or "終了" in li_txt) else "出動中")
-            # 地名・内容の抽出
-            muni_m = re.search(r"([^\s、。　]{1,8}(?:市|町|村)[^\s、。　]{0,12})", li_txt)
-            location = muni_m.group(1) if muni_m else "奈良県広域管内"
-            detail = re.sub(r"\s+", " ", li_txt)[:48]
+            detail = re.sub(r"\s+", " ", li_txt).strip()[:64]
             items.append({
                 "type": kind,
                 "date": today_md,
                 "time": tm,
-                "location": location[:24],
+                "location": loc,
                 "detail": detail,
                 "status": st,
-                "is_local": is_local,
+                "is_local": prox == 0,
+                "is_nearby": prox <= 1,
                 "recorded_at": ts,
             })
 
-        # <li> 以外の形式で掲載された場合のフォールバック
-        if not items and "災害は発生しておりません" not in raw_text:
-            pattern = re.compile(r"(火災|救急|救助|警戒|その他)[^\d]{0,12}(\d{1,2}[:時]\d{2})[^。\n]{0,80}")
-            for m in pattern.finditer(raw_text):
-                snippet = m.group(0).strip()
-                kind = _norm_kind(snippet)
-                tm = _norm_hm(m.group(2))
-                is_local = "田原本" in snippet
-                st = "鎮火" if "鎮火" in snippet else ("完了" if ("完了" in snippet or "終了" in snippet) else "出動中")
-                muni_m = re.search(r"([^\s、。　]{1,8}(?:市|町|村)[^\s、。　]{0,12})", snippet)
-                location = muni_m.group(1) if muni_m else "奈良県広域管内"
+        # <li> 以外の形式（p / div / table 等）で掲載された場合のフォールバック
+        if not items and "災害は発生しておりません" not in raw_text and "発生しておりません" not in raw_text:
+            # パターン1: 種別＋時刻を含む文 / パターン2: 市町村名＋(火災|救助|救急|警戒)を含む文
+            sentences = [s.strip() for s in re.split(r"[。\n\r]+", raw_text) if s.strip()]
+            for sent in sentences:
+                if not any(k in sent for k in ("火災", "救助", "救急", "警戒", "水難")):
+                    continue
+                if not any(k in sent for k in ("発生", "出動", "鎮火", "付近", "只今", "ただいま")):
+                    continue
+                kind = _norm_kind(sent)
+                exp_hm = _extract_explicit_hm(sent)
+                tm = exp_hm or now_hm
+                loc = _extract_location(sent)
+                prox = _proximity_rank(loc + " " + sent)
+                st = "鎮火" if "鎮火" in sent else ("完了" if ("完了" in sent or "終了" in sent) else "出動中")
                 items.append({
                     "type": kind,
                     "date": today_md,
                     "time": tm,
-                    "location": location[:24],
-                    "detail": snippet[:48],
+                    "location": loc,
+                    "detail": sent[:64],
                     "status": st,
-                    "is_local": is_local,
+                    "is_local": prox == 0,
+                    "is_nearby": prox <= 1,
                     "recorded_at": ts,
                 })
 
+        # 自宅（田原本町）→ 近隣市町村 → 管内その他 の優先順でソート（出動中を先頭）
+        items.sort(
+            key=lambda x: (
+                0 if x["status"] == "出動中" else 1,
+                _proximity_rank(str(x.get("location", "")) + " " + str(x.get("detail", ""))),
+                str(x.get("time", "")),
+            )
+        )
+        return items, len(lis), raw_text
+
+    def _merge_history(current_items: list[dict[str, Any]], old_hist: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        merged: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+        cur_keys = {_dedup_key(x) for x in current_items}
+
+        # 古い履歴を古い順に読み込み、同一事案（只今〜形式の時刻違い重複含む）を1件へ統合
+        sorted_old = sorted(
+            old_hist,
+            key=lambda r: (str(r.get("recorded_at", "")), str(r.get("date", "")), str(r.get("time", ""))),
+        )
+        for x in sorted_old:
+            key = _dedup_key(x)
+            loc = _clean_location(str(x.get("location") or ""))
+            dt_str = str(x.get("date") or today_md)
+            tm_str = str(x.get("time") or "--:--")
+            old_status = str(x.get("status") or "完了")
+            # 前回「出動中」だったが今回の公式一覧から消えた案件は「鎮火/完了」へ遷移して履歴保持
+            if key not in cur_keys and old_status == "出動中":
+                old_status = "鎮火" if x.get("type") == "火災" else "完了"
+
+            existing = merged.get(key)
+            first_time = existing["time"] if existing and existing.get("time") not in ("", "--:--") else tm_str
+            first_rec = existing["recorded_at"] if existing and existing.get("recorded_at") else (x.get("recorded_at") or ts)
+            prox = _proximity_rank(loc + " " + str(x.get("detail") or ""))
+            merged[key] = {
+                "type": x.get("type", "その他"),
+                "date": dt_str,
+                "time": first_time,
+                "location": loc,
+                "detail": str(x.get("detail") or "")[:64],
+                "status": old_status,
+                "is_local": prox == 0,
+                "is_nearby": prox <= 1,
+                "recorded_at": first_rec,
+            }
+
+        for x in current_items:
+            key = _dedup_key(x)
+            existing = merged.get(key)
+            loc = _clean_location(str(x.get("location") or ""))
+            dt_str = str(x.get("date") or today_md)
+            exp_hm = _extract_explicit_hm(str(x.get("detail") or ""))
+            # 初回検知時刻を維持し、状態・本文は最新へ更新
+            tm_str = exp_hm or (existing["time"] if existing and existing.get("time") not in ("", "--:--") else str(x.get("time") or now_hm))
+            rec_at = existing["recorded_at"] if existing and existing.get("recorded_at") else ts
+            prox = _proximity_rank(loc + " " + str(x.get("detail") or ""))
+            merged[key] = {
+                "type": x.get("type", "その他"),
+                "date": dt_str,
+                "time": tm_str,
+                "location": loc,
+                "detail": str(x.get("detail") or "")[:64],
+                "status": x.get("status", "出動中"),
+                "is_local": prox == 0,
+                "is_nearby": prox <= 1,
+                "recorded_at": rec_at,
+            }
+
+        hist_list = list(merged.values())
+        hist_list.sort(
+            key=lambda r: (str(r.get("recorded_at", "")), str(r.get("date", "")), str(r.get("time", ""))),
+            reverse=True,
+        )
+        return hist_list[:20]
+
+    http_status: int | None = None
+    raw_snippet = ""
+    try:
+        res = session.get(alert_url, timeout=TIMEOUT)
+        http_status = res.status_code
+        res.raise_for_status()
+        html = _decode_fire_html(res)
+        items, li_cnt, raw_text = _parse_alert_html(html)
+        raw_snippet = raw_text[:100]
+
+        # もし alert/index.html が極端に短い・空だった場合はトップページの iframe を再確認
+        if not raw_text.strip():
+            top_res = session.get(official_url, timeout=TIMEOUT)
+            top_res.raise_for_status()
+            top_soup = make_soup(_decode_fire_html(top_res))
+            iframe = top_soup.find("iframe", src=re.compile(r"alert", re.I))
+            if iframe and iframe.get("src"):
+                alt_url = requests.compat.urljoin(official_url, str(iframe["src"]))
+                alt_res = session.get(alt_url, timeout=TIMEOUT)
+                http_status = alt_res.status_code
+                alt_res.raise_for_status()
+                items, li_cnt, raw_text = _parse_alert_html(_decode_fire_html(alt_res))
+                raw_snippet = raw_text[:100]
+
         active_count = sum(1 for x in items if x["status"] == "出動中")
         history = _merge_history(items, prev_hist)
-        print(f"[fire] li={len(lis)} parsed={len(items)} active={active_count} history={len(history)} snippet={raw_text[:80]!r}")
+        # current items にも履歴から初回検知時刻を反映して表示時刻ブレを防ぐ
+        hist_by_key = {_dedup_key(h): h for h in history}
+        for it in items:
+            matched = hist_by_key.get(_dedup_key(it))
+            if matched and matched.get("time"):
+                it["time"] = matched["time"]
+
+        print(
+            f"[fire] http={http_status} li={li_cnt} parsed={len(items)} active={active_count} "
+            f"history={len(history)} snippet={raw_snippet!r}"
+        )
         return {
             "updated_at": ts,
             "last_success_at": ts,
             "status": "ok",
             "official_url": official_url,
             "active_count": active_count,
-            "items": items[:6],
+            "items": items[:8],
             "history": history,
         }
     except Exception as exc:
-        print(f"[fire] ERROR: {exc} (kept prev_hist={len(prev_hist)})")
+        print(
+            f"[fire] ERROR http={http_status} err={exc} prev_items={len(prev_items_valid)} "
+            f"prev_hist={len(prev_hist)} snippet={raw_snippet!r}"
+        )
+        # 取得失敗時は直前60分以内の有効案件・履歴を保持する
+        fallback_items = prev_items_valid[:8]
+        fallback_active = sum(1 for x in fallback_items if x.get("status") == "出動中")
         return {
             "updated_at": ts,
             "last_success_at": last_ok,
             "status": "error",
-            "error_message": str(exc),
+            "error_message": f"HTTP {http_status}: {exc}" if http_status else str(exc),
             "official_url": official_url,
-            "active_count": 0,
-            "items": [],
-            "history": _merge_history([], prev_hist),
+            "active_count": fallback_active,
+            "items": fallback_items,
+            "history": _merge_history(fallback_items, prev_hist),
         }
 
 
@@ -1031,7 +1166,7 @@ def load_prev(path_str: str | None) -> dict[str, Any]:
     if not p.is_file():
         return {}
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        return json.loads(p.read_text(encoding="utf-8-sig"))
     except Exception:
         return {}
 
