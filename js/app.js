@@ -551,6 +551,39 @@
     o.innerHTML = `⚡ 関西電力（${esc(out.area || '奈良県内')}）：${esc(out.text)}`;
   }
 
+  /** 消防出動の場所・概要テキストから冗長なカタカナ読み仮名や重複語句を削り、見やすく整形する */
+  function formatFirePlaceLine(x) {
+    const stripKanaParen = (s) => String(s || '').replace(/[（(][ァ-ヶー・\s]+[）)]/g, '').trim();
+    const area = stripKanaParen(x.area)
+      .replace(/付近[でのにへは、。]*$/, '付近')
+      .replace(/[でのにへは、。]+$/, '');
+    let detail = stripKanaParen(x.text)
+      .replace(/^(?:只今|ただいま)[、,\s]*/, '')
+      .trim();
+
+    // detail 内に area と同じ地名が含まれる場合は重複を除いて概要（車両火災等）だけ抽出
+    if (area && detail) {
+      const areaBase = area.replace(/付近$/, '');
+      const idx = detail.indexOf(areaBase);
+      if (idx >= 0) {
+        detail = detail.slice(idx + areaBase.length)
+          .replace(/^付近[でのにへは、,\s]*/, '')
+          .replace(/^[でのにへは、,\s]+/, '');
+      }
+      detail = detail
+        .replace(/(?:が)?発生しています。?$/, '')
+        .replace(/は(?:鎮火|完了|終了)しました。?$/, '')
+        .replace(/[。、,\s]+$/, '')
+        .trim();
+    }
+
+    const prefix = x.isLocal ? '★ ' : '';
+    if (area && detail && detail !== area) {
+      return `${prefix}${area}（${detail}）`;
+    }
+    return `${prefix}${area || detail || '奈良県広域管内'}`;
+  }
+
   function renderFire() {
     const f = state.data.fire;
     $('fireCount').textContent = f.activeCount;
@@ -568,25 +601,38 @@
       }, 5000);
     }
     const stLabel = { active: '出動中', done: '完了', out: '鎮火' };
-    const activeItems = (f.incidents || []).slice(0, 4);
-    const histItems = (f.history || []).slice(0, 4);
-    const displayList = f.activeCount > 0 ? activeItems : (histItems.length > 0 ? histItems : activeItems);
-    const isHistMode = f.activeCount === 0 && displayList.length > 0;
+    const activeItems = (f.incidents || []).slice(0, 3);
+    const histItems = (f.history || []).slice(0, 3);
+    const baseList = f.activeCount > 0 ? activeItems : (histItems.length > 0 ? histItems : activeItems);
+    const isHistMode = f.activeCount === 0 && baseList.length > 0;
     const headerRow = isHistMode
       ? '<li class="fire-hist-head"><span class="st-muted">現在出動なし・直近履歴</span></li>'
       : '';
-    $('fireList').innerHTML = displayList.length > 0
-      ? headerRow + displayList.map((x) => {
-          const kind = ['救急', '救助', '火災', '警戒'].includes(x.kind) ? x.kind : 'その他';
-          const timeStr = isHistMode && x.date ? `${x.date} ${x.time}` : x.time;
-          return `<li class="${isHistMode ? 'fire-hist-item' : ''}"><a data-link="fire">
-            <span class="kind k-${kind}">${esc(x.kind)}</span>
-            <span class="f-time">${esc(timeStr)}</span>
-            <span class="f-text">${x.isLocal ? '★ ' : ''}${esc(x.area)}${x.text ? ' ／ ' + esc(x.text) : ''}</span>
-            <span class="f-state ${esc(x.state)}">${stLabel[x.state] || esc(x.state)}</span>
-          </a></li>`;
-        }).join('')
-      : '<li><a data-link="fire"><span class="f-text st-muted">履歴なし（公式で確認）</span></a></li>';
+
+    const buildItemsHtml = (list) => list.map((x) => {
+      const kind = ['救急', '救助', '火災', '警戒'].includes(x.kind) ? x.kind : 'その他';
+      const timeStr = x.date ? `${x.date} ${x.time}` : x.time;
+      const placeLine = formatFirePlaceLine(x);
+      return `<li class="fire-item-2line ${isHistMode ? 'fire-hist-item' : ''}"><a data-link="fire">
+        <span class="f-row1">
+          <span class="kind k-${kind}">${esc(x.kind)}</span>
+          <span class="f-time">${esc(timeStr)}</span>
+          <span class="f-state ${esc(x.state)}">${stLabel[x.state] || esc(x.state)}</span>
+        </span>
+        <span class="f-row2">${esc(placeLine)}</span>
+      </a></li>`;
+    }).join('');
+
+    const listEl = $('fireList');
+    if (baseList.length > 0) {
+      listEl.innerHTML = headerRow + buildItemsHtml(baseList);
+      // 枠内に収まりきらない（1024x600等の低解像度）場合は自動で2件へ調整して見切れを防ぐ
+      if (baseList.length > 2 && listEl.clientHeight > 0 && listEl.scrollHeight > listEl.clientHeight + 2) {
+        listEl.innerHTML = headerRow + buildItemsHtml(baseList.slice(0, 2));
+      }
+    } else {
+      listEl.innerHTML = '<li><a data-link="fire"><span class="f-text st-muted">履歴なし（公式で確認）</span></a></li>';
+    }
     setCardAlert('cardFire', f.outage.state === 'outage' || f.activeCount >= 5 ? 'warn' : null);
     applyLinks($('cardFire'));
   }
