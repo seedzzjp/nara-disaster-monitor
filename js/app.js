@@ -625,10 +625,12 @@
 
     const listEl = $('fireList');
     if (baseList.length > 0) {
-      listEl.innerHTML = headerRow + buildItemsHtml(baseList);
-      // 枠内に収まりきらない（1024x600等の低解像度）場合は自動で2件へ調整して見切れを防ぐ
-      if (baseList.length > 2 && listEl.clientHeight > 0 && listEl.scrollHeight > listEl.clientHeight + 2) {
-        listEl.innerHTML = headerRow + buildItemsHtml(baseList.slice(0, 2));
+      let count = baseList.length;
+      listEl.innerHTML = headerRow + buildItemsHtml(baseList.slice(0, count));
+      // 文字拡大で枠内に収まりきらない場合は、はみ出さない件数（2件または1件）へ自動調整
+      while (count > 1 && listEl.clientHeight > 0 && listEl.scrollHeight > listEl.clientHeight + 1) {
+        count -= 1;
+        listEl.innerHTML = headerRow + buildItemsHtml(baseList.slice(0, count));
       }
     } else {
       listEl.innerHTML = '<li><a data-link="fire"><span class="f-text st-muted">履歴なし（公式で確認）</span></a></li>';

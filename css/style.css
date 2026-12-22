@@ -379,33 +379,33 @@ dl, dd { margin: 0; }
 }
 .fs-item b { font-size: 1.3rem; color: var(--warn); }
 .fs-item.outage-alert { border-color: var(--danger); background: var(--danger-bg); color: #ffd0d0; font-weight: 700; }
-.fire-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .14rem; overflow: hidden; }
+.fire-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .12rem; overflow: hidden; }
 .fire-list li { flex: 1 1 0; min-height: 0; }
-.fire-list li.fire-hist-head { flex: 0 0 auto; font-size: .78rem; font-weight: 700; line-height: 1.1; padding: 0 .2rem; }
-.fire-list li.fire-hist-item a { opacity: .94; }
+.fire-list li.fire-hist-head { flex: 0 0 auto; font-size: .72rem; font-weight: 700; line-height: 1.05; padding: 0 .15rem; }
+.fire-list li.fire-hist-item a { opacity: .96; }
 .fire-list li a {
-  height: 100%; display: flex; align-items: center; gap: .45rem; font-size: 1.05rem;
-  background: var(--bg-2); border-radius: .35rem; padding: 0 .48rem; min-width: 0;
+  height: 100%; display: flex; align-items: center; gap: .35rem; font-size: clamp(1.05rem, 1.3vw, 1.25rem);
+  background: var(--bg-2); border-radius: .32rem; padding: 0 .35rem; min-width: 0;
 }
-.fire-list li.fire-item-2line { flex: 0 1 auto; }
+.fire-list li.fire-item-2line { flex: 0 1 auto; display: flex; flex-direction: column; min-width: 0; }
 .fire-list li.fire-item-2line a {
-  height: auto; flex-direction: column; align-items: stretch; justify-content: center;
-  gap: .08rem; padding: .16rem .45rem;
+  height: auto; flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; justify-content: center;
+  gap: .06rem; padding: .14rem .32rem;
 }
-.f-row1 { display: flex; align-items: center; gap: .38rem; min-width: 0; line-height: 1.15; }
+.f-row1 { display: flex; align-items: center; gap: .32rem; min-width: 0; line-height: 1.1; }
 .f-row2 {
-  min-width: 0; font-size: .96rem; font-weight: 700; color: var(--text); line-height: 1.2;
+  min-width: 0; font-size: clamp(1.1rem, 1.38vw, 1.32rem); font-weight: 800; color: var(--text); line-height: 1.18;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.kind { flex: 0 0 auto; font-size: .82rem; font-weight: 800; padding: .04rem .38rem; border-radius: .28rem; min-width: 2.8rem; text-align: center; }
+.kind { flex: 0 0 auto; font-size: clamp(.88rem, 1.05vw, 1.02rem); font-weight: 800; padding: .04rem .36rem; border-radius: .26rem; min-width: 2.8rem; text-align: center; }
 .kind.k-救急 { background: #2f80ed; color: #fff; }
 .kind.k-救助 { background: #9b51e0; color: #fff; }
 .kind.k-火災 { background: var(--danger); color: #fff; }
 .kind.k-警戒 { background: var(--warn); color: #1a0d00; }
 .kind.k-その他 { background: #607d8b; color: #fff; }
-.f-time { flex: 0 0 auto; color: var(--text-2); font-variant-numeric: tabular-nums; font-size: .9rem; white-space: nowrap; }
+.f-time { flex: 0 0 auto; color: var(--text-2); font-variant-numeric: tabular-nums; font-size: clamp(.94rem, 1.12vw, 1.08rem); font-weight: 700; white-space: nowrap; }
 .f-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.f-state { flex: 0 0 auto; margin-left: auto; font-size: .8rem; font-weight: 800; padding: .04rem .38rem; border-radius: .28rem; white-space: nowrap; }
+.f-state { flex: 0 0 auto; flex-shrink: 0; margin-left: auto; font-size: clamp(.86rem, 1.02vw, .98rem); font-weight: 800; padding: .04rem .38rem; border-radius: .26rem; white-space: nowrap; }
 .f-state.active { background: var(--danger); color: #fff; animation: pulse-bg 1.2s infinite; }
 .f-state.done { background: #2b3e55; color: var(--text-2); }
 .f-state.out { background: #1f5134; color: #8ff0b5; }
