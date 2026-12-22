@@ -687,10 +687,14 @@
       </a></li>`).join('') || '<li class="st-muted">検出機体なし（半径45km以内）</li>';
     const nearest = list[0];
     const src = C.get().adsbSource === 'custom' ? 'LAN dump1090' : 'adsb.lol';
-    const fetchedStr = state.data.adsbFetchedAt
-      ? `${String(state.data.adsbFetchedAt.getHours()).padStart(2, '0')}:${String(state.data.adsbFetchedAt.getMinutes()).padStart(2, '0')}`
-      : '--:--';
-    const interpTxt = state.data.adsbInterpolating ? '補間稼働中(1秒)' : (state.data.adsbInterval || '待機');
+    const fetchedStr = state.data.adsbBackoff && state.data.adsbNextRetryAt
+      ? `一時停止(${String(state.data.adsbNextRetryAt.getHours()).padStart(2, '0')}:${String(state.data.adsbNextRetryAt.getMinutes()).padStart(2, '0')})`
+      : (state.data.adsbFetchedAt
+          ? `${String(state.data.adsbFetchedAt.getHours()).padStart(2, '0')}:${String(state.data.adsbFetchedAt.getMinutes()).padStart(2, '0')}`
+          : '--:--');
+    const interpTxt = state.data.adsbInterpolating
+      ? (state.data.adsbBackoff ? '補間中(1秒)' : '補間稼働中(1秒)')
+      : (state.data.adsbInterval || '待機');
     $('adsbSummary').innerHTML = `
       <div><span>検出 / 最接近</span><b>${list.length}機 / ${nearest ? `${esc(nearest.callsign)} ${nearest.dist.toFixed(1)}km` : '―'}</b></div>
       <div><span>API取得(3分)</span><b>${fetchedStr}</b></div>
@@ -1006,11 +1010,13 @@
         state.radarLatest = latest;
         renderRadarLatest();
       },
-      onAdsb({ aircraft, intervalLabel, fetchedAt, interpolating }) {
+      onAdsb({ aircraft, intervalLabel, fetchedAt, interpolating, backoff, nextRetryAt }) {
         if (!state.data) return;
         state.data.adsbInterval = intervalLabel;
         if (fetchedAt) state.data.adsbFetchedAt = fetchedAt;
         state.data.adsbInterpolating = !!interpolating;
+        state.data.adsbBackoff = !!backoff;
+        state.data.adsbNextRetryAt = nextRetryAt || null;
         if (Array.isArray(aircraft)) state.data.aircraft = aircraft;
         renderAdsb();
       },

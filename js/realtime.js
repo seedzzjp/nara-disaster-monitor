@@ -811,92 +811,165 @@
     scheduleAdsb(delayMs) {
       if (!this.running) return;
       clearTimeout(this.adsbTimer);
+      this.adsbNextAt = Date.now() + Math.max(1000, Number(delayMs) || 180000);
       if (document.hidden) return;
       this.adsbTimer = setTimeout(() => this.fetchAdsb(), delayMs);
     }
 
+    async fetchJsonWithTimeout(url, timeoutMs = 10000) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        const res = await fetch(url, {
+          cache: 'no-cache',
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        if (res.status === 429) {
+          const err = new Error('HTTP 429');
+          err.isRateLimit = true;
+          throw err;
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
     async fetchAdsb() {
-      if (!this.running || document.hidden) return;
+      if (!this.running) return;
+      if (document.hidden) {
+        this.scheduleAdsb(this.getAdsbNormalIntervalMs());
+        return;
+      }
       this.lastAdsbAt = Date.now();
       const isCustom = C.get().adsbSource === 'custom';
       const home = C.getDisplayCoords(); // 距離計算は端末内の自宅座標を使用
       const normalMs = this.getAdsbNormalIntervalMs();
       const backoffMs = (C.APP.adsbBackoffSec || 300) * 1000;
+      let nextDelayMs = normalMs;
 
-      // 1. カスタム LAN dump1090 URL が指定されている場合は最優先
-      if (isCustom) {
-        const url = C.getAdsbUrl();
-        try {
-          const res = await fetch(url, { cache: 'no-cache' });
-          if (res.status === 429 || !res.ok) throw new Error(`HTTP ${res.status}`);
-          const json = await res.json();
-          const rawList = Array.isArray(json.ac) ? json.ac : (Array.isArray(json.aircraft) ? json.aircraft : []);
-          const list = this.normalizeAdsbList(rawList, home);
-          this.lastValidAircraft = list;
-          this.adsbBackoff = false;
-          this.adsbUsingBackup = false;
-          this.emit('onAdsb', { aircraft: list, intervalLabel: '2秒(LAN)', fetchedAt: new Date(), interpolating: false, backoff: false });
-          this.reportSource('aircraft', 'ok');
-          this.scheduleAdsb(2000);
-          return;
-        } catch (e) {
-          console.warn('[Realtime] Custom LAN ADS-B failed:', e);
-          this.adsbBackoff = true;
-          this.emit('onAdsb', { aircraft: this.lastValidAircraft || null, intervalLabel: '30秒(待機)', interpolating: false, backoff: true });
-          this.reportSource('aircraft', this.lastValidAircraft ? 'ok' : 'error');
-          this.scheduleAdsb(30000);
+      try {
+        // 1. カスタム LAN dump1090 URL が指定されている場合は最優先
+        if (isCustom) {
+          const url = C.getAdsbUrl();
+          try {
+            const json = await this.fetchJsonWithTimeout(url, 5000);
+            const rawList = Array.isArray(json.ac) ? json.ac : (Array.isArray(json.aircraft) ? json.aircraft : []);
+            const list = this.normalizeAdsbList(rawList, home);
+            const nowDt = new Date();
+            this.lastValidAircraft = list;
+            this.adsbBackoff = false;
+            this.adsbUsingBackup = false;
+            this.emit('onAdsb', {
+              aircraft: list,
+              intervalLabel: '2秒(LAN)',
+              fetchedAt: nowDt,
+              interpolating: false,
+              backoff: false,
+              nextRetryAt: null,
+            });
+            this.reportSource('aircraft', 'ok', nowDt);
+            nextDelayMs = 2000;
+            return;
+          } catch (e) {
+            console.warn('[Realtime] Custom LAN ADS-B failed:', e);
+            this.adsbBackoff = true;
+            nextDelayMs = 30000;
+            const retryAt = new Date(Date.now() + nextDelayMs);
+            this.emit('onAdsb', {
+              aircraft: this.lastValidAircraft || null,
+              intervalLabel: `一時停止中(次回 ${hm(retryAt)})`,
+              interpolating: false,
+              backoff: true,
+              nextRetryAt: retryAt,
+            });
+            this.reportSource('aircraft', this.lastValidAircraft ? 'alert' : 'error');
+            return;
+          }
+        }
+
+        // 2. 公開モード：APIキーなしブラウザ直結 (adsb.lol / adsb.fi) を3分間隔で試行
+        const ac = C.getApiCoords();
+        const directUrls = [
+          `https://api.adsb.lol/v2/lat/${ac.lat}/lon/${ac.lon}/dist/25`,
+          `https://opendata.adsb.fi/api/v2/lat/${ac.lat}/lon/${ac.lon}/dist/25`,
+        ];
+        let sawRateLimit = false;
+        for (const u of directUrls) {
+          try {
+            const json = await this.fetchJsonWithTimeout(u, 10000);
+            const rawList = Array.isArray(json.ac) ? json.ac : (Array.isArray(json.aircraft) ? json.aircraft : []);
+            const list = this.normalizeAdsbList(rawList, home);
+            const nowDt = new Date();
+            this.lastValidAircraft = list;
+            this.adsbBackoff = false;
+            this.adsbUsingBackup = false;
+            this.emit('onAdsb', {
+              aircraft: list,
+              intervalLabel: '3分(1秒補間)',
+              fetchedAt: nowDt,
+              interpolating: true,
+              backoff: false,
+              nextRetryAt: null,
+            });
+            this.reportSource('aircraft', 'ok', nowDt);
+            nextDelayMs = normalMs;
+            return;
+          } catch (e) {
+            if (e && e.isRateLimit) sawRateLimit = true;
+            console.warn(`[Realtime] ADS-B fetch failed (${u}):`, e && e.message ? e.message : e);
+          }
+        }
+
+        // 3. 429・通信エラー時は一時停止中（次回試行時刻）を明示し、300秒バックオフ
+        this.adsbBackoff = true;
+        nextDelayMs = sawRateLimit ? backoffMs : normalMs;
+        const retryAt = new Date(Date.now() + nextDelayMs);
+        const pauseLabel = `一時停止中(次回 ${hm(retryAt)})`;
+
+        if (this.lastValidAircraft && this.lastValidAircraft.length > 0) {
+          this.emit('onAdsb', {
+            aircraft: this.lastValidAircraft,
+            intervalLabel: pauseLabel,
+            interpolating: true,
+            backoff: true,
+            nextRetryAt: retryAt,
+          });
+          this.reportSource('aircraft', 'alert');
           return;
         }
-      }
 
-      // 2. 公開モード：APIキーなしブラウザ直結 (adsb.lol / adsb.fi) を3分間隔で試行
-      const ac = C.getApiCoords();
-      const directUrls = [
-        `https://api.adsb.lol/v2/lat/${ac.lat}/lon/${ac.lon}/dist/25`,
-        `https://opendata.adsb.fi/api/v2/lat/${ac.lat}/lon/${ac.lon}/dist/25`,
-      ];
-      for (const u of directUrls) {
-        try {
-          const res = await fetch(u, { cache: 'no-cache' });
-          if (res.status === 429 || !res.ok) throw new Error(`HTTP ${res.status}`);
-          const json = await res.json();
-          const rawList = Array.isArray(json.ac) ? json.ac : (Array.isArray(json.aircraft) ? json.aircraft : []);
-          const list = this.normalizeAdsbList(rawList, home);
-          this.lastValidAircraft = list;
-          this.adsbBackoff = false;
-          this.adsbUsingBackup = false;
-          this.emit('onAdsb', { aircraft: list, intervalLabel: '3分(1秒補間)', fetchedAt: new Date(), interpolating: true, backoff: false });
-          this.reportSource('aircraft', 'ok');
-          this.scheduleAdsb(normalMs);
+        if (this.backupAircraft && this.backupAircraft.status === 'ok') {
+          this.adsbUsingBackup = true;
+          const list = this.normalizeAdsbList(this.backupAircraft.items || [], home);
+          const prov = this.backupAircraft.provider || 'data.json';
+          const dt = this.backupAircraft.updated_at ? new Date(this.backupAircraft.updated_at) : null;
+          const validDt = dt && isFinite(dt.getTime()) ? dt : null;
+          this.emit('onAdsb', {
+            aircraft: list,
+            intervalLabel: sawRateLimit ? pauseLabel : `待機(${prov}/次回 ${hm(retryAt)})`,
+            fetchedAt: validDt,
+            interpolating: true,
+            backoff: true,
+            nextRetryAt: retryAt,
+          });
+          this.reportSource('aircraft', 'alert', validDt || undefined);
           return;
-        } catch (e) {
-          // 429 / CORS / 通信エラー時は次候補へ
         }
-      }
 
-      // 3. 429・通信エラー時は直近の有効機体リストまたは data.json バックアップを維持し、300秒バックオフ
-      this.adsbBackoff = true;
-      if (this.lastValidAircraft && this.lastValidAircraft.length > 0) {
-        this.emit('onAdsb', { aircraft: this.lastValidAircraft, intervalLabel: '5分待機(補間中)', interpolating: true, backoff: true });
-        this.reportSource('aircraft', 'ok');
-        this.scheduleAdsb(backoffMs);
-        return;
+        this.emit('onAdsb', {
+          aircraft: null,
+          intervalLabel: pauseLabel,
+          interpolating: false,
+          backoff: true,
+          nextRetryAt: retryAt,
+        });
+        this.reportSource('aircraft', 'error');
+      } finally {
+        // どのようなエラー・例外が発生しても必ず次回タイマーを再スケジュールする
+        this.scheduleAdsb(nextDelayMs);
       }
-
-      if (this.backupAircraft && this.backupAircraft.status === 'ok') {
-        this.adsbUsingBackup = true;
-        const list = this.normalizeAdsbList(this.backupAircraft.items || [], home);
-        const prov = this.backupAircraft.provider || 'data.json';
-        const dt = this.backupAircraft.updated_at ? new Date(this.backupAircraft.updated_at) : new Date();
-        this.emit('onAdsb', { aircraft: list, intervalLabel: `5分(${prov})`, fetchedAt: isFinite(dt.getTime()) ? dt : new Date(), interpolating: true, backoff: true });
-        this.reportSource('aircraft', 'ok', isFinite(dt.getTime()) ? dt : new Date());
-        this.scheduleAdsb(backoffMs);
-        return;
-      }
-
-      this.emit('onAdsb', { aircraft: null, intervalLabel: '5分待機', interpolating: false, backoff: true });
-      this.reportSource('aircraft', 'error');
-      this.scheduleAdsb(backoffMs);
     }
 
     /* ---------- ⑥ GitHub Actions data.json 定期取得（3分間隔） ---------- */
