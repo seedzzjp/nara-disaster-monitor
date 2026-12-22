@@ -860,6 +860,7 @@
             const nowDt = new Date();
             this.lastValidAircraft = list;
             this.adsbBackoff = false;
+            this.adsbFailStreak = 0;
             this.adsbUsingBackup = false;
             this.emit('onAdsb', {
               aircraft: list,
@@ -904,6 +905,7 @@
             const nowDt = new Date();
             this.lastValidAircraft = list;
             this.adsbBackoff = false;
+            this.adsbFailStreak = 0;
             this.adsbUsingBackup = false;
             this.emit('onAdsb', {
               aircraft: list,
@@ -922,11 +924,14 @@
           }
         }
 
-        // 3. 429・通信エラー時は一時停止中（次回試行時刻）を明示し、300秒バックオフ
+        // 3. 429・通信エラー時は一時停止中（次回試行時刻）を明示し、最大10分（600秒）バックオフで自動リトライ
         this.adsbBackoff = true;
-        nextDelayMs = sawRateLimit ? backoffMs : normalMs;
+        this.adsbFailStreak = (this.adsbFailStreak || 0) + 1;
+        const baseBackoffMs = sawRateLimit ? backoffMs : normalMs;
+        nextDelayMs = Math.min(600_000, baseBackoffMs * Math.min(2, this.adsbFailStreak));
         const retryAt = new Date(Date.now() + nextDelayMs);
-        const pauseLabel = `一時停止中(次回 ${hm(retryAt)})`;
+        const reasonText = sawRateLimit ? '429上限到達のため一時停止' : '通信エラーのため一時待機';
+        const pauseLabel = `一時停止(次回 ${hm(retryAt)})`;
 
         if (this.lastValidAircraft && this.lastValidAircraft.length > 0) {
           this.emit('onAdsb', {
@@ -935,6 +940,7 @@
             interpolating: true,
             backoff: true,
             nextRetryAt: retryAt,
+            backoffReason: reasonText,
           });
           this.reportSource('aircraft', 'alert');
           return;
@@ -953,6 +959,7 @@
             interpolating: true,
             backoff: true,
             nextRetryAt: retryAt,
+            backoffReason: `${reasonText}（${prov}バックアップ表示中）`,
           });
           this.reportSource('aircraft', 'alert', validDt || undefined);
           return;
@@ -964,6 +971,7 @@
           interpolating: false,
           backoff: true,
           nextRetryAt: retryAt,
+          backoffReason: reasonText,
         });
         this.reportSource('aircraft', 'error');
       } finally {
