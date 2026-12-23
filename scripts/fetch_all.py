@@ -491,13 +491,46 @@ def fetch_fire(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any
         )
         return items, len(lis), raw_text
 
+    def _parse_item_dt(item: dict[str, Any]) -> datetime | None:
+        rec = str(item.get("recorded_at") or "").strip()
+        if rec:
+            try:
+                dt = datetime.fromisoformat(rec)
+                return dt.astimezone(JST) if dt.tzinfo else dt.replace(tzinfo=JST)
+            except Exception:
+                pass
+        dt_str = str(item.get("date") or "").strip()
+        tm_str = str(item.get("time") or "").strip()
+        m_d = re.match(r"^(\d{1,2})/(\d{1,2})$", dt_str)
+        m_t = re.match(r"^(\d{1,2}):(\d{2})$", tm_str)
+        if not (m_d and m_t):
+            return None
+        mo, dy = int(m_d.group(1)), int(m_d.group(2))
+        hr, mn = int(m_t.group(1)), int(m_t.group(2))
+        # 年跨ぎ考慮（現在日時から最も近い過去の年を補完）
+        for yr in (now_dt.year, now_dt.year - 1):
+            try:
+                cand = datetime(yr, mo, dy, hr, mn, tzinfo=JST)
+                if cand <= now_dt + timedelta(hours=1):
+                    return cand
+            except ValueError:
+                continue
+        return None
+
+    def _is_within_24h(item: dict[str, Any]) -> bool:
+        dt = _parse_item_dt(item)
+        if dt is None:
+            return False
+        return (now_dt - dt) <= timedelta(hours=24)
+
     def _merge_history(current_items: list[dict[str, Any]], old_hist: list[dict[str, Any]]) -> list[dict[str, Any]]:
         merged: dict[tuple[str, str, str, str], dict[str, Any]] = {}
         cur_keys = {_dedup_key(x) for x in current_items}
+        cutoff_dt = now_dt - timedelta(hours=24)
 
-        # 古い履歴を古い順に読み込み、同一事案（只今〜形式の時刻違い重複含む）を1件へ統合
+        # 古い履歴を古い順に読み込み、24時間超・パース不能を除外しつつ同一事案を統合
         sorted_old = sorted(
-            old_hist,
+            [x for x in old_hist if _is_within_24h(x)],
             key=lambda r: (str(r.get("recorded_at", "")), str(r.get("date", "")), str(r.get("time", ""))),
         )
         for x in sorted_old:
@@ -548,7 +581,7 @@ def fetch_fire(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any
                 "recorded_at": rec_at,
             }
 
-        hist_list = list(merged.values())
+        hist_list = [v for v in merged.values() if (_parse_item_dt(v) or cutoff_dt - timedelta(seconds=1)) >= cutoff_dt]
         hist_list.sort(
             key=lambda r: (str(r.get("recorded_at", "")), str(r.get("date", "")), str(r.get("time", ""))),
             reverse=True,

@@ -811,9 +811,18 @@
     scheduleAdsb(delayMs) {
       if (!this.running) return;
       clearTimeout(this.adsbTimer);
-      this.adsbNextAt = Date.now() + Math.max(1000, Number(delayMs) || 180000);
+      const waitMs = Math.max(1000, Number(delayMs) || 180000);
+      this.adsbNextAt = Date.now() + waitMs;
+      if (!this.adsbWatchdogTimer) {
+        this.adsbWatchdogTimer = setInterval(() => {
+          if (!this.running || document.hidden || this.adsbInFlight) return;
+          if (this.adsbNextAt && Date.now() >= this.adsbNextAt + 2000) {
+            this.fetchAdsb();
+          }
+        }, 30000);
+      }
       if (document.hidden) return;
-      this.adsbTimer = setTimeout(() => this.fetchAdsb(), delayMs);
+      this.adsbTimer = setTimeout(() => this.fetchAdsb(), waitMs);
     }
 
     async fetchJsonWithTimeout(url, timeoutMs = 10000) {
@@ -837,11 +846,12 @@
     }
 
     async fetchAdsb() {
-      if (!this.running) return;
+      if (!this.running || this.adsbInFlight) return;
       if (document.hidden) {
         this.scheduleAdsb(this.getAdsbNormalIntervalMs());
         return;
       }
+      this.adsbInFlight = true;
       this.lastAdsbAt = Date.now();
       const isCustom = C.get().adsbSource === 'custom';
       const home = C.getDisplayCoords(); // 距離計算は端末内の自宅座標を使用
@@ -976,6 +986,7 @@
         this.reportSource('aircraft', 'error');
       } finally {
         // どのようなエラー・例外が発生しても必ず次回タイマーを再スケジュールする
+        this.adsbInFlight = false;
         this.scheduleAdsb(nextDelayMs);
       }
     }

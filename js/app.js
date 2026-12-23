@@ -551,6 +551,32 @@
     o.innerHTML = `⚡ 関西電力（${esc(out.area || '奈良県内')}）：${esc(out.text)}`;
   }
 
+  /** 消防出動アイテムが現在時刻から24時間以内か判定する（年跨ぎ考慮、パース不能は除外） */
+  function isFireItemWithin24h(x, nowMs) {
+    const refMs = typeof nowMs === 'number' ? nowMs : Date.now();
+    const rec = x && x.recorded_at ? Date.parse(x.recorded_at) : NaN;
+    if (isFinite(rec)) {
+      return (refMs - rec) <= 24 * 3600 * 1000;
+    }
+    const dStr = String((x && x.date) || '').trim();
+    const tStr = String((x && x.time) || '').trim();
+    const dm = dStr.match(/^(\d{1,2})\/(\d{1,2})$/);
+    const tm = tStr.match(/^(\d{1,2}):(\d{2})$/);
+    if (!dm || !tm) return false;
+    const nowDt = new Date(refMs);
+    const mo = Number(dm[1]) - 1;
+    const dy = Number(dm[2]);
+    const hr = Number(tm[1]);
+    const mn = Number(tm[2]);
+    for (const yr of [nowDt.getFullYear(), nowDt.getFullYear() - 1]) {
+      const cand = new Date(yr, mo, dy, hr, mn, 0, 0);
+      if (cand.getMonth() === mo && cand.getDate() === dy && cand.getTime() <= refMs + 3600 * 1000) {
+        return (refMs - cand.getTime()) <= 24 * 3600 * 1000;
+      }
+    }
+    return false;
+  }
+
   /** 消防出動の場所・概要テキストから冗長なカタカナ読み仮名や重複語句を削り、見やすく整形する */
   function formatFirePlaceLine(x) {
     const stripKanaParen = (s) => String(s || '').replace(/[（(][ァ-ヶー・\s]+[）)]/g, '').trim();
@@ -601,9 +627,10 @@
       }, 5000);
     }
     const stLabel = { active: '出動中', done: '完了', out: '鎮火' };
+    const nowMs = Date.now();
     const activeItems = (f.incidents || []).slice(0, 3);
-    const histItems = (f.history || []).slice(0, 3);
-    const baseList = f.activeCount > 0 ? activeItems : (histItems.length > 0 ? histItems : activeItems);
+    const histItems = (f.history || []).filter((x) => isFireItemWithin24h(x, nowMs)).slice(0, 3);
+    const baseList = f.activeCount > 0 ? activeItems : histItems;
     const isHistMode = f.activeCount === 0 && baseList.length > 0;
     const headerRow = isHistMode
       ? '<li class="fire-hist-head"><span class="st-muted">現在出動なし・直近履歴</span></li>'
@@ -633,7 +660,7 @@
         listEl.innerHTML = headerRow + buildItemsHtml(baseList.slice(0, count));
       }
     } else {
-      listEl.innerHTML = '<li><a data-link="fire"><span class="f-text st-muted">履歴なし（公式で確認）</span></a></li>';
+      listEl.innerHTML = '<li><a data-link="fire"><span class="f-text st-muted">現在出動なし・直近24時間履歴なし</span></a></li>';
     }
     setCardAlert('cardFire', f.outage.state === 'outage' || f.activeCount >= 5 ? 'warn' : null);
     applyLinks($('cardFire'));

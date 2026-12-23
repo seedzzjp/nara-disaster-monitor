@@ -317,14 +317,14 @@ dl, dd { margin: 0; }
   padding: .18rem .5rem; font-size: .9rem; font-weight: 800; color: var(--text);
   font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap;
 }
-.weather-side { min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 35fr) minmax(0, 18fr) minmax(0, 47fr); gap: .25rem; }
-.wx-now { display: flex; align-items: center; justify-content: space-between; gap: .35rem; min-height: 0; background: var(--bg-2); border-radius: .5rem; padding: .15rem .45rem; }
-.wx-now-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: .35rem; }
-.wx-icon { font-size: 2.6rem; line-height: 1; flex: none; }
+.weather-side { min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 34fr) minmax(0, 19fr) minmax(0, 47fr); gap: .2rem; }
+.wx-now { display: flex; align-items: center; justify-content: space-between; gap: .28rem; min-height: 0; background: var(--bg-2); border-radius: .45rem; padding: .1rem .35rem; }
+.wx-now-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: .28rem; }
+.wx-icon { font-size: clamp(2.1rem, 2.7vw, 2.85rem); line-height: 1; flex: none; }
 .wx-now-text { display: flex; flex-direction: column; min-width: 0; }
-.wx-temp { font-size: 2.25rem; font-weight: 800; line-height: 1.02; font-variant-numeric: tabular-nums; }
-.wx-temp small { font-size: 1.05rem; font-weight: 400; color: var(--text-2); }
-.wx-telop { font-size: .88rem; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-temp { font-size: clamp(2.05rem, 2.55vw, 2.6rem); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.wx-temp small { font-size: clamp(.95rem, 1.15vw, 1.2rem); font-weight: 400; color: var(--text-2); }
+.wx-telop { font-size: clamp(.88rem, 1.08vw, 1.06rem); font-weight: 700; color: var(--text-2); line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .clock-box { height: 100%; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .06rem; min-width: 6.6rem; }
 .analog-clock-wrap { flex: 1; min-height: 0; aspect-ratio: 1; max-height: 4.1rem; display: grid; place-items: center; }
 .analog-clock { width: 100%; height: 100%; display: block; }
@@ -335,15 +335,15 @@ dl, dd { margin: 0; }
 .dc-time { font-size: 1.16rem; font-weight: 800; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 
 .wx-warnings {
-  min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: .15rem;
-  border-radius: .5rem; padding: .2rem .45rem; overflow: hidden;
+  min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: .1rem;
+  border-radius: .45rem; padding: .14rem .35rem; overflow: hidden;
 }
-.wx-warnings.warn-none { background: rgba(46,204,113,.08); border: 1px solid rgba(46,204,113,.45); color: var(--ok); font-weight: 800; font-size: 1rem; align-items: center; }
+.wx-warnings.warn-none { background: rgba(46,204,113,.08); border: 1px solid rgba(46,204,113,.45); color: var(--ok); font-weight: 800; font-size: clamp(.94rem, 1.15vw, 1.14rem); align-items: center; text-align: center; line-height: 1.15; }
 .wx-warnings.warn-active { background: rgba(255,59,59,.08); border: 1px solid var(--danger); }
 .wx-warnings.warn-adv { background: rgba(255,225,77,.07); border: 1px solid var(--warn); }
-.ww-title { font-size: .8rem; color: var(--text-2); font-weight: 700; }
-.ww-badges { display: flex; flex-wrap: wrap; gap: .22rem; }
-.ww-badge { font-size: .86rem; font-weight: 800; padding: .06rem .38rem; border-radius: .3rem; white-space: nowrap; }
+.ww-title { font-size: clamp(.76rem, .92vw, .9rem); color: var(--text-2); font-weight: 700; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ww-badges { display: flex; flex-wrap: wrap; gap: .18rem; }
+.ww-badge { font-size: clamp(.82rem, 1vw, .98rem); font-weight: 800; padding: .04rem .34rem; border-radius: .26rem; white-space: nowrap; }
 .ww-badge.advisory { background: var(--river-caution); color: #222; }
 .ww-badge.warning { background: var(--danger); color: #fff; }
 .ww-badge.special { background: var(--special); color: #fff; outline: 2px solid var(--danger); animation: pulse-bg 1s infinite; }
@@ -358,18 +358,18 @@ dl, dd { margin: 0; }
   background: var(--bg-2); border-radius: .4rem; display: flex; flex-direction: column; align-items: center; justify-content: center;
   min-height: 0; min-width: 0; line-height: 1.15; overflow: hidden;
 }
-.wd { flex-direction: row; gap: .28rem; padding: 0 .2rem; }
-.wd-icon { font-size: 1.75rem; }
-.wd-info { display: flex; flex-direction: column; align-items: flex-start; font-size: .84rem; }
-.wd-day { font-weight: 800; font-size: .9rem; }
+.wd { flex-direction: row; gap: .22rem; padding: 0 .14rem; }
+.wd-icon { font-size: clamp(1.45rem, 1.8vw, 1.9rem); flex: none; }
+.wd-info { display: flex; flex-direction: column; align-items: flex-start; font-size: clamp(.84rem, 1vw, .98rem); line-height: 1.1; min-width: 0; }
+.wd-day { font-weight: 800; font-size: clamp(.88rem, 1.05vw, 1.02rem); }
 .wd-temp .hi { color: #ff7b6b; font-weight: 800; }
 .wd-temp .lo { color: #6cb6ff; font-weight: 800; }
-.wd-pop { color: var(--text-2); }
-.wh { gap: .02rem; line-height: 1.05; }
-.wh-time { font-size: .8rem; color: var(--text-2); font-weight: 700; }
-.wh-icon { font-size: 1.2rem; }
-.wh-temp { font-size: .95rem; font-weight: 800; }
-.wh-pop { font-size: .78rem; color: #6cb6ff; line-height: 1.1; font-weight: 700; }
+.wd-pop { color: var(--text-2); font-weight: 700; }
+.wh { gap: .01rem; line-height: 1.04; padding: .06rem 0; }
+.wh-time { font-size: clamp(.78rem, .95vw, .92rem); color: var(--text-2); font-weight: 700; }
+.wh-icon { font-size: clamp(1.1rem, 1.35vw, 1.35rem); }
+.wh-temp { font-size: clamp(.94rem, 1.14vw, 1.12rem); font-weight: 800; }
+.wh-pop { font-size: clamp(.76rem, .92vw, .9rem); color: #6cb6ff; line-height: 1.08; font-weight: 700; }
 
 /* ---------------- 中央列カード2：消防・停電 ---------------- */
 .fire-summary { flex: none; display: grid; grid-template-columns: auto 1fr; gap: .35rem; }
@@ -422,16 +422,16 @@ dl, dd { margin: 0; }
 .traffic-list { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(8, minmax(0, 1fr)); gap: .16rem; }
 .traffic-list li { min-width: 0; }
 .traffic-list li a {
-  height: 100%; display: flex; align-items: center; gap: .4rem; padding: 0 .45rem;
-  background: var(--bg-2); border-radius: .4rem; border-left: .35rem solid var(--ok); min-width: 0; overflow: hidden;
+  height: 100%; display: flex; align-items: center; gap: .32rem; padding: 0 .35rem;
+  background: var(--bg-2); border-radius: .38rem; border-left: .32rem solid var(--ok); min-width: 0; overflow: hidden;
 }
 .traffic-list li.t-delay a { border-left-color: var(--warn); background: rgba(255,176,32,.1); }
 .traffic-list li.t-partial a { border-left-color: var(--orange); background: rgba(255,122,26,.14); }
 .traffic-list li.t-stop a { border-left-color: var(--danger); background: rgba(255,59,59,.14); }
-.t-icon { flex: none; font-size: 1.05rem; width: 1.3rem; text-align: center; }
-.t-name { flex: none; width: 10.6rem; font-weight: 800; font-size: 1.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.t-text { flex: 1; min-width: 0; color: var(--text-2); font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.t-badge { flex: none; font-size: .96rem; font-weight: 800; padding: .08rem .5rem; border-radius: .3rem; min-width: 5.2rem; text-align: center; }
+.t-icon { flex: none; font-size: clamp(.98rem, 1.15vw, 1.15rem); width: 1.25rem; text-align: center; }
+.t-name { flex: none; width: clamp(9.2rem, 11vw, 11.4rem); font-weight: 800; font-size: clamp(1.06rem, 1.28vw, 1.28rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-text { flex: 1; min-width: 0; color: var(--text-2); font-size: clamp(.96rem, 1.15vw, 1.14rem); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-badge { flex: 0 0 auto; flex-shrink: 0; font-size: clamp(.9rem, 1.08vw, 1.06rem); font-weight: 800; padding: .06rem .42rem; border-radius: .28rem; min-width: 4.8rem; text-align: center; white-space: nowrap; }
 .t-badge.normal { background: var(--ok-bg); color: var(--ok); border: 1px solid rgba(46,204,113,.5); }
 .t-badge.delay { background: var(--warn); color: #1a0d00; }
 .t-badge.partial { background: var(--orange); color: #1a0d00; }
@@ -453,11 +453,12 @@ dl, dd { margin: 0; }
 .ac-sub { color: var(--text-2); font-size: .92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ac-dist { color: var(--text-2); font-size: .92rem; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .adsb-summary {
-  flex: none; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .2rem; font-size: .86rem;
-  background: var(--bg-2); border-radius: .4rem; padding: .18rem .3rem; text-align: center; line-height: 1.2;
+  flex: none; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .16rem; font-size: .82rem;
+  background: var(--bg-2); border-radius: .4rem; padding: .16rem .24rem; text-align: center; line-height: 1.15;
 }
-.adsb-summary b { display: block; font-size: 1.04rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.adsb-summary span { color: var(--text-3); white-space: nowrap; }
+.adsb-summary > div { min-width: 0; }
+.adsb-summary b { display: block; font-size: clamp(.9rem, 1.05vw, 1.04rem); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adsb-summary span { display: block; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------------- ③ 最下部バー ---------------- */
 #bottombar {
