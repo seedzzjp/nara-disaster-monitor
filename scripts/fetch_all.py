@@ -708,13 +708,15 @@ def fetch_power(session: requests.Session, prev: dict[str, Any]) -> dict[str, An
     ts = iso_jst()
     last_ok = prev_last_success(prev, "power")
     official_url = "https://www.kansai-td.co.jp/teiden-info/index.php"
+    base_api = "https://www.kansai-td.co.jp/interchange/teiden-info/ja"
+    last_http: int | None = None
+    last_snippet = ""
     try:
-        res = session.get(official_url, timeout=TIMEOUT)
-        res.encoding = "utf-8"
-        soup = make_soup(res.text)
-        text = soup.get_text(" ", strip=True)
-
-        if res.status_code == 503 or "システムメンテナンス" in text or "更新を一時的に停止" in text:
+        lm_res = session.get(f"{base_api}/lastmodified-HP.json", timeout=TIMEOUT)
+        last_http = lm_res.status_code
+        last_snippet = lm_res.text[:120]
+        if lm_res.status_code == 503 or "システムメンテナンス" in lm_res.text:
+            print(f"[power] maintenance http={last_http} snippet={last_snippet!r}")
             return {
                 "updated_at": ts,
                 "last_success_at": last_ok,
@@ -726,11 +728,61 @@ def fetch_power(session: requests.Session, prev: dict[str, Any]) -> dict[str, An
                 "error_message": "関西電力送配電Web停電情報が一時停止中（503メンテナンス）",
                 "official_url": official_url,
             }
+        lm_res.raise_for_status()
+        lm_json = lm_res.json()
+        official_dt = str(lm_json.get("datetime") or "")
 
-        res.raise_for_status()
-        regions = parse_nara_power_regions(soup)
+        al_res = session.get(f"{base_api}/alert.json", timeout=TIMEOUT)
+        last_http = al_res.status_code
+        last_snippet = al_res.text[:120]
+        al_res.raise_for_status()
+        al_json = al_res.json()
+
+        nara_alert = next(
+            (c for c in (al_json.get("children") or []) if str(c.get("code")) == "29" or "奈良" in str(c.get("name", ""))),
+            None,
+        )
+
+        regions: list[dict[str, Any]] = []
+        total = 0
+        pref_res = session.get(f"{base_api}/29.json", timeout=TIMEOUT)
+        if pref_res.status_code == 200:
+            pref_json = pref_res.json()
+            total = int(pref_json.get("number") or 0)
+            for child in pref_json.get("children") or []:
+                muni_raw = str(child.get("name") or "")
+                muni = re.sub(r"[\s\u3000]+", " ", muni_raw).strip()
+                if not muni:
+                    continue
+                cnt = int(child.get("number") or 0)
+                lessthan = int(child.get("lessthan") or 0)
+                status_text = "10軒未満停電中" if lessthan == 1 and cnt == 0 else "停電発生中"
+                regions.append({
+                    "municipality": muni,
+                    "area_detail": f"公式 {official_dt}" if official_dt else "一部地域",
+                    "count": cnt,
+                    "status_text": status_text,
+                })
+        elif pref_res.status_code != 404:
+            last_http = pref_res.status_code
+            last_snippet = pref_res.text[:120]
+            pref_res.raise_for_status()
+
+        if not regions and nara_alert:
+            for child in nara_alert.get("children") or []:
+                muni = re.sub(r"[\s\u3000]+", " ", str(child.get("name") or "")).strip()
+                if muni:
+                    regions.append({
+                        "municipality": muni,
+                        "area_detail": f"公式 {official_dt}" if official_dt else "一部地域",
+                        "count": 0,
+                        "status_text": "停電発生中",
+                    })
+
         if regions:
-            total = sum(int(r.get("count") or 0) for r in regions)
+            if total <= 0:
+                total = sum(int(r.get("count") or 0) for r in regions)
+            print(f"[power] dt={official_dt!r} regions={len(regions)} total={total}")
             return {
                 "updated_at": ts,
                 "last_success_at": ts,
@@ -742,20 +794,19 @@ def fetch_power(session: requests.Session, prev: dict[str, Any]) -> dict[str, An
                 "official_url": official_url,
             }
 
-        if any(k in text for k in ("停電は発生しておりません", "停電情報はありません", "停電情報", "関西電力送配電")):
-            return {
-                "updated_at": ts,
-                "last_success_at": ts,
-                "status": "normal",
-                "area": "奈良県内",
-                "total_outage_count": 0,
-                "regions": [],
-                "detail": "停電なし",
-                "official_url": official_url,
-            }
-
-        raise RuntimeError("unexpected power page format")
+        print(f"[power] dt={official_dt!r} normal (no Nara outage)")
+        return {
+            "updated_at": ts,
+            "last_success_at": ts,
+            "status": "normal",
+            "area": "奈良県内",
+            "total_outage_count": 0,
+            "regions": [],
+            "detail": "停電なし",
+            "official_url": official_url,
+        }
     except Exception as exc:
+        print(f"[power] ERROR http={last_http} err={exc} snippet={last_snippet!r}")
         return {
             "updated_at": ts,
             "last_success_at": last_ok,
@@ -764,7 +815,7 @@ def fetch_power(session: requests.Session, prev: dict[str, Any]) -> dict[str, An
             "total_outage_count": 0,
             "regions": [],
             "detail": "取得エラー（公式で確認）",
-            "error_message": str(exc),
+            "error_message": f"HTTP {last_http}: {exc}" if last_http else str(exc),
             "official_url": official_url,
         }
 
@@ -1021,18 +1072,30 @@ def fetch_news(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any
 def fetch_jma_warnings(session: requests.Session, prev: dict[str, Any]) -> dict[str, Any]:
     ts = iso_jst()
     last_ok = prev_last_success(prev, "jma_warnings")
-    url = "https://www.jma.go.jp/bosai/warning/data/warning/290000.json"
+    url = "https://www.jma.go.jp/bosai/warning/data/r8/290000.json"
     try:
         res = session.get(url, timeout=TIMEOUT)
         res.raise_for_status()
-        data = res.json()
+        raw = res.json()
+        bulletins = raw if isinstance(raw, list) else [raw]
+        bulletins_sorted = sorted(
+            [b for b in bulletins if isinstance(b, dict)],
+            key=lambda b: str(b.get("reportDatetime") or ""),
+            reverse=True,
+        )
+        latest_report_dt = next(
+            (str(b.get("reportDatetime")) for b in bulletins_sorted if b.get("reportDatetime")),
+            None,
+        )
+
         items: list[dict[str, Any]] = []
         seen: set[str] = set()
-        for at in data.get("areaTypes", []):
-            for area in at.get("areas", []):
-                if str(area.get("code")) != "2936300":
+        for b in bulletins_sorted:
+            warn_block = b.get("warning") or {}
+            for area in warn_block.get("class20Items") or []:
+                if str(area.get("areaCode")) != "2936300":
                     continue
-                for w in area.get("warnings", []):
+                for w in area.get("kinds") or []:
                     st = w.get("status")
                     if st not in ("発表", "継続"):
                         continue
@@ -1040,14 +1103,42 @@ def fetch_jma_warnings(session: requests.Session, prev: dict[str, Any]) -> dict[
                     if code in seen:
                         continue
                     seen.add(code)
-                    name, level = JMA_WARN_CODES.get(code, (f"気象情報({code})", "advisory"))
+                    if code in JMA_WARN_CODES:
+                        name, level = JMA_WARN_CODES[code]
+                    else:
+                        print(f"[jma_warnings] unknown code={code!r} status={st!r}")
+                        name, level = (f"その他警報・注意報({code})", "advisory")
                     items.append({"code": code, "name": name, "level": level, "status": st})
+            # 旧フォーマット互換フォールバック
+            for at in b.get("areaTypes") or []:
+                for area in at.get("areas") or []:
+                    if str(area.get("code")) != "2936300":
+                        continue
+                    for w in area.get("warnings") or []:
+                        st = w.get("status")
+                        if st not in ("発表", "継続"):
+                            continue
+                        code = str(w.get("code", "")).zfill(2)
+                        if code in seen:
+                            continue
+                        seen.add(code)
+                        if code in JMA_WARN_CODES:
+                            name, level = JMA_WARN_CODES[code]
+                        else:
+                            print(f"[jma_warnings] unknown code={code!r} status={st!r}")
+                            name, level = (f"その他警報・注意報({code})", "advisory")
+                        items.append({"code": code, "name": name, "level": level, "status": st})
+
         order = {"special": 0, "warning": 1, "advisory": 2}
         items.sort(key=lambda x: order.get(x["level"], 9))
+        print(
+            f"[jma_warnings] bulletins={len(bulletins_sorted)} reportDatetime={latest_report_dt} "
+            f"area=2936300 items={len(items)}"
+        )
         return {
             "updated_at": ts,
             "last_success_at": ts,
-            "report_datetime": data.get("reportDatetime"),
+            "report_datetime": latest_report_dt,
             "area_code": "2936300",
             "area_name": "田原本町",
             "status": "ok",

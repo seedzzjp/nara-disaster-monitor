@@ -14,7 +14,7 @@
 
   const P2P_WS_URL = 'wss://api.p2pquake.net/v2/ws';
   const P2P_HIST_BASE = 'https://api.p2pquake.net/v2/history';
-  const JMA_WARN_URL = 'https://www.jma.go.jp/bosai/warning/data/warning/290000.json';
+  const JMA_WARN_URL = 'https://www.jma.go.jp/bosai/warning/data/r8/290000.json';
   const RAINVIEWER_URL = 'https://api.rainviewer.com/public/weather-maps.json';
   const BACKOFF_STEPS = [3000, 5000, 10000, 20000, 30000];
 
@@ -361,23 +361,54 @@
     const target = String(areaCode || C.APP.areaCode);
     const out = [];
     const seen = new Set();
-    if (!json || !Array.isArray(json.areaTypes)) return out;
-    json.areaTypes.forEach((at) => {
-      (at.areas || []).forEach((area) => {
-        if (String(area.code) !== target) return;
-        (area.warnings || []).forEach((w) => {
-          if (w.status !== '発表' && w.status !== '継続') return; // 「解除」等は除外
-          const code = String(w.code || '').padStart(2, '0');
-          if (seen.has(code)) return;
-          seen.add(code);
-          const mapped = JMA_WARN_CODES[code] || { name: `気象情報(${code})`, level: 'advisory' };
-          out.push({ code, name: mapped.name, level: mapped.level, status: w.status });
-        });
+    const bulletins = Array.isArray(json) ? json.slice() : (json ? [json] : []);
+    bulletins.sort((a, b) => String((b && b.reportDatetime) || '').localeCompare(String((a && a.reportDatetime) || '')));
+
+    const pushCode = (rawCode, status) => {
+      if (status !== '発表' && status !== '継続') return; // 「解除」等は除外
+      const code = String(rawCode || '').padStart(2, '0');
+      if (seen.has(code)) return;
+      seen.add(code);
+      let mapped = JMA_WARN_CODES[code];
+      if (!mapped) {
+        console.warn('[Realtime] Unknown JMA warning code:', code, status);
+        mapped = { name: `その他警報・注意報(${code})`, level: 'advisory' };
+      }
+      out.push({ code, name: mapped.name, level: mapped.level, status });
+    };
+
+    bulletins.forEach((b) => {
+      if (!b || typeof b !== 'object') return;
+      // r8 形式: warning.class20Items[].areaCode / kinds[]
+      const c20 = b.warning && Array.isArray(b.warning.class20Items) ? b.warning.class20Items : [];
+      c20.forEach((area) => {
+        if (String(area.areaCode) !== target) return;
+        (area.kinds || []).forEach((w) => pushCode(w.code, w.status));
       });
+      // 旧形式フォールバック: areaTypes[].areas[].warnings[]
+      if (Array.isArray(b.areaTypes)) {
+        b.areaTypes.forEach((at) => {
+          (at.areas || []).forEach((area) => {
+            if (String(area.code) !== target) return;
+            (area.warnings || []).forEach((w) => pushCode(w.code, w.status));
+          });
+        });
+      }
     });
+
     const order = { special: 0, warning: 1, advisory: 2 };
     out.sort((a, b) => (order[a.level] ?? 9) - (order[b.level] ?? 9));
     return out;
+  }
+
+  function extractLatestReportDatetime(json) {
+    const bulletins = Array.isArray(json) ? json : (json ? [json] : []);
+    let latest = null;
+    bulletins.forEach((b) => {
+      const dt = b && b.reportDatetime;
+      if (dt && (!latest || String(dt) > String(latest))) latest = dt;
+    });
+    return latest;
   }
 
   /** フェーズ4の data.json 内バックアップ警報データ（jma_warnings）を正規化 */
@@ -692,8 +723,9 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
         const warnings = parseJmaWarnings(json, C.APP.areaCode);
+        const reportDatetime = extractLatestReportDatetime(json);
         this.jmaDirectFailed = false;
-        this.emit('onWarnings', { warnings, source: 'jma', reportDatetime: json.reportDatetime || null });
+        this.emit('onWarnings', { warnings, source: 'jma', reportDatetime });
         const hasAlert = warnings.some((w) => w.level === 'warning' || w.level === 'special');
         this.reportSource('weather', hasAlert ? 'alert' : 'ok');
       } catch (e) {
