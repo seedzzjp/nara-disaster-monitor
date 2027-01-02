@@ -1,0 +1,456 @@
+{
+  "schema_version": 1,
+  "generated_at": "2027-01-03T03:05:50+09:00",
+  "rivers": {
+    "updated_at": "2027-01-03T03:05:50+09:00",
+    "last_success_at": "2027-01-03T03:05:50+09:00",
+    "status": "ok",
+    "official_url": "https://www.river.go.jp/kawabou/ip/tm/obs/",
+    "stations": [
+      {
+        "river_id": "teragawa",
+        "river_name": "寺川",
+        "station_name": "秦庄",
+        "lat": 34.545,
+        "lon": 135.7956,
+        "thresholds": {
+          "standby": 1.4,
+          "caution": 2.8,
+          "evacuation": 2.8,
+          "danger": 3.3
+        },
+        "official_url": "https://www.river.go.jp/kawabou/ip/tm/obs/",
+        "current_m": 0.62,
+        "trend": "flat",
+        "level": "normal",
+        "history": [
+          {
+            "time": "15:00",
+            "value": 0.64
+          },
+          {
+            "time": "16:00",
+            "value": 0.63
+          },
+          {
+            "time": "17:00",
+            "value": 0.63
+          },
+          {
+            "time": "18:00",
+            "value": 0.63
+          },
+          {
+            "time": "19:00",
+            "value": 0.64
+          },
+          {
+            "time": "20:00",
+            "value": 0.64
+          },
+          {
+            "time": "21:00",
+            "value": 0.63
+          },
+          {
+            "time": "22:00",
+            "value": 0.63
+          },
+          {
+            "time": "23:00",
+            "value": 0.63
+          },
+          {
+            "time": "00:00",
+            "value": 0.63
+          },
+          {
+            "time": "01:00",
+            "value": 0.63
+          },
+          {
+            "time": "02:00",
+            "value": 0.62
+          },
+          {
+            "time": "02:50",
+            "value": 0.62
+          }
+        ]
+      },
+      {
+        "river_id": "asukagawa",
+        "river_name": "飛鳥川",
+        "station_name": "今井",
+        "lat": 34.5064,
+        "lon": 135.7928,
+        "thresholds": {
+          "standby": 1.6,
+          "caution": 2.7,
+          "evacuation": 2.7,
+          "danger": 2.8
+        },
+        "official_url": "https://www.river.go.jp/kawabou/ip/tm/obs/",
+        "current_m": 0.13,
+        "trend": "flat",
+        "level": "normal",
+        "history": [
+          {
+            "time": "15:00",
+            "value": 0.14
+          },
+          {
+            "time": "16:00",
+            "value": 0.14
+          },
+          {
+            "time": "17:00",
+            "value": 0.14
+          },
+          {
+            "time": "18:00",
+            "value": 0.14
+          },
+          {
+            "time": "19:00",
+            "value": 0.14
+          },
+          {
+            "time": "20:00",
+            "value": 0.14
+          },
+          {
+            "time": "21:00",
+            "value": 0.14
+          },
+          {
+            "time": "22:00",
+            "value": 0.13
+          },
+          {
+            "time": "23:00",
+            "value": 0.13
+          },
+          {
+            "time": "00:00",
+            "value": 0.13
+          },
+          {
+            "time": "01:00",
+            "value": 0.13
+          },
+          {
+            "time": "02:00",
+            "value": 0.13
+          },
+          {
+            "time": "02:50",
+            "value": 0.13
+          }
+        ]
+      },
+      {
+        "river_id": "sogagawa",
+        "river_name": "曽我川",
+        "station_name": "曽我",
+        "lat": 34.5111,
+        "lon": 135.7739,
+        "thresholds": {
+          "standby": 1.3,
+          "caution": 2.6,
+          "evacuation": 2.9,
+          "danger": 3.6
+        },
+        "official_url": "https://www.river.go.jp/kawabou/ip/tm/obs/",
+        "current_m": 0.16,
+        "trend": "flat",
+        "level": "normal",
+        "history": [
+          {
+            "time": "15:00",
+            "value": 0.17
+          },
+          {
+            "time": "16:00",
+            "value": 0.17
+          },
+          {
+            "time": "17:00",
+            "value": 0.17
+          },
+          {
+            "time": "18:00",
+            "value": 0.17
+          },
+          {
+            "time": "19:00",
+            "value": 0.17
+          },
+          {
+            "time": "20:00",
+            "value": 0.17
+          },
+          {
+            "time": "21:00",
+            "value": 0.16
+          },
+          {
+            "time": "22:00",
+            "value": 0.16
+          },
+          {
+            "time": "23:00",
+            "value": 0.16
+          },
+          {
+            "time": "00:00",
+            "value": 0.16
+          },
+          {
+            "time": "01:00",
+            "value": 0.16
+          },
+          {
+            "time": "02:00",
+            "value": 0.16
+          },
+          {
+            "time": "02:50",
+            "value": 0.16
+          }
+        ]
+      },
+      {
+        "river_id": "yamatogawa",
+        "river_name": "大和川",
+        "station_name": "藤井",
+        "lat": 34.586,
+        "lon": 135.6845,
+        "thresholds": {
+          "standby": 4.0,
+          "caution": 5.0,
+          "evacuation": 6.0,
+          "danger": 6.5
+        },
+        "official_url": "https://www.river.go.jp/kawabou/ip/tm/obs/",
+        "current_m": 0.7,
+        "trend": "flat",
+        "level": "normal",
+        "history": [
+          {
+            "time": "16:00",
+            "value": 0.7
+          },
+          {
+            "time": "17:00",
+            "value": 0.7
+          },
+          {
+            "time": "18:00",
+            "value": 0.7
+          },
+          {
+            "time": "19:00",
+            "value": 0.7
+          },
+          {
+            "time": "20:00",
+            "value": 0.7
+          },
+          {
+            "time": "21:00",
+            "value": 0.7
+          },
+          {
+            "time": "22:00",
+            "value": 0.7
+          },
+          {
+            "time": "23:00",
+            "value": 0.7
+          },
+          {
+            "time": "00:00",
+            "value": 0.69
+          },
+          {
+            "time": "01:00",
+            "value": 0.7
+          },
+          {
+            "time": "02:00",
+            "value": 0.7
+          },
+          {
+            "time": "03:00",
+            "value": 0.7
+          }
+        ]
+      }
+    ]
+  },
+  "fire": {
+    "updated_at": "2027-01-03T03:05:51+09:00",
+    "last_success_at": "2027-01-03T03:05:51+09:00",
+    "status": "ok",
+    "official_url": "https://www.naraksk119.jp/",
+    "active_count": 0,
+    "items": [],
+    "history": [
+      {
+        "type": "救助",
+        "date": "01/02",
+        "time": "13:24",
+        "location": "天理市柳本町付近",
+        "detail": "只今、天理市柳本町（ヤナギモトチョウ）付近の、救助活動は終了しました。",
+        "status": "完了",
+        "is_local": false,
+        "is_nearby": true,
+        "recorded_at": "2027-01-02T13:24:09+09:00"
+      }
+    ]
+  },
+  "power": {
+    "updated_at": "2027-01-03T03:05:52+09:00",
+    "last_success_at": "2027-01-03T03:05:52+09:00",
+    "status": "normal",
+    "area": "奈良県内",
+    "total_outage_count": 0,
+    "regions": [],
+    "detail": "停電なし",
+    "official_url": "https://www.kansai-td.co.jp/teiden-info/index.php"
+  },
+  "traffic": {
+    "updated_at": "2027-01-03T03:05:53+09:00",
+    "last_success_at": "2027-01-03T03:05:53+09:00",
+    "status": "ok",
+    "items": [
+      {
+        "id": "kintetsu_kashihara",
+        "name": "近鉄橿原線",
+        "category": "rail",
+        "status": "normal",
+        "status_text": "平常運転",
+        "summary": "平常通り運転しています",
+        "official_url": "https://www.kintetsu.jp/unkou/unkou.html"
+      },
+      {
+        "id": "kintetsu_tawaramoto",
+        "name": "近鉄田原本線",
+        "category": "rail",
+        "status": "normal",
+        "status_text": "平常運転",
+        "summary": "平常通り運転しています",
+        "official_url": "https://www.kintetsu.jp/unkou/unkou.html"
+      },
+      {
+        "id": "kintetsu_osaka",
+        "name": "近鉄大阪線",
+        "category": "rail",
+        "status": "normal",
+        "status_text": "平常運転",
+        "summary": "平常通り運転しています",
+        "official_url": "https://www.kintetsu.jp/unkou/unkou.html"
+      },
+      {
+        "id": "kintetsu_nara",
+        "name": "近鉄奈良線",
+        "category": "rail",
+        "status": "normal",
+        "status_text": "平常運転",
+        "summary": "平常通り運転しています",
+        "official_url": "https://www.kintetsu.jp/unkou/unkou.html"
+      },
+      {
+        "id": "jr_yamatoji",
+        "name": "JR大和路線",
+        "category": "rail",
+        "status": "normal",
+        "status_text": "平常運転",
+        "summary": "平常通り運転しています",
+        "official_url": "https://trafficinfo.westjr.co.jp/kinki.html"
+      },
+      {
+        "id": "jr_mahoroba",
+        "name": "JR万葉まほろば線",
+        "category": "rail",
+        "status": "normal",
+        "status_text": "平常運転",
+        "summary": "平常通り運転しています",
+        "official_url": "https://trafficinfo.westjr.co.jp/kinki.html"
+      },
+      {
+        "id": "road_keinawa",
+        "name": "京奈和道",
+        "category": "road",
+        "status": "normal",
+        "summary": "順調（一部 その他規制）",
+        "official_url": "https://roadway.yahoo.co.jp/traffic/area/7/road/3150040/list"
+      },
+      {
+        "id": "road_nishimeihan",
+        "name": "西名阪道",
+        "category": "road",
+        "status": "normal",
+        "summary": "順調（一部 その他規制）",
+        "official_url": "https://roadway.yahoo.co.jp/traffic/area/7/road/1053012/list"
+      }
+    ]
+  },
+  "news": {
+    "updated_at": "2027-01-03T03:05:55+09:00",
+    "last_success_at": "2027-01-03T03:05:55+09:00",
+    "status": "ok",
+    "provider": "NHK",
+    "items": [
+      {
+        "time": "02:50",
+        "published_at": "2027-01-03T02:50:24+09:00",
+        "title": "トランプ大統領 イランの最高指導者モジタバ師“死亡”と投稿",
+        "url": "https://news.web.nhk/newsweb/na/nd-20270102de00389",
+        "is_alert": false
+      },
+      {
+        "time": "02:30",
+        "published_at": "2027-01-03T02:30:00+09:00",
+        "title": "富山 住宅で火事 住人3人と連絡取れず",
+        "url": "https://news.web.nhk/newsweb/na/nd-20270103de00584",
+        "is_alert": false
+      },
+      {
+        "time": "02:28",
+        "published_at": "2027-01-03T02:28:17+09:00",
+        "title": "【詳報・動画】トランプ大統領が会見　主張したことは",
+        "url": "https://news.web.nhk/newsweb/na/nd-20270102de00531",
+        "is_alert": false
+      }
+    ]
+  },
+  "jma_warnings": {
+    "updated_at": "2027-01-03T03:05:56+09:00",
+    "last_success_at": "2027-01-03T03:05:56+09:00",
+    "report_datetime": "2027-01-01T15:41:00+09:00",
+    "area_code": "2936300",
+    "area_name": "田原本町",
+    "status": "ok",
+    "items": []
+  },
+  "aircraft": {
+    "updated_at": "2027-01-03T03:05:56+09:00",
+    "last_success_at": "2027-01-03T03:05:56+09:00",
+    "status": "ok",
+    "provider": "adsb.lol",
+    "items": [
+      {
+        "hex": "ab92ed",
+        "callsign": "FDX87",
+        "type": "B77L",
+        "alt": 2175,
+        "lat": 34.56103,
+        "lon": 135.37617,
+        "track": 191.7,
+        "heli": false
+      }
+    ]
+  }
+}
